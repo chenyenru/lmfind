@@ -100,8 +100,26 @@ export interface PresetObservation {
   sanity_passed?: boolean | null;
   benchmark_dataset?: BenchmarkDatasetKind | null;
   capture_method?: CaptureMethodKind | null;
+  ttft_ms?: number | null;
+  niah_recall?: number | null;
   is_clean: boolean;
   captured_at: string;
+}
+
+export interface DatasetSummary {
+  dataset: string;
+  capture_method?: CaptureMethodKind | null;
+  runs: number;
+  clean_runs: number;
+  tg_tps: number;
+  pp_tps: number;
+  peak_vram_gb: number;
+  power_watts?: number | null;
+  tokens_per_watt?: number | null;
+  ttft_ms?: number | null;
+  niah_recall?: number | null;
+  tg_delta_pct?: number | null;
+  pp_delta_pct?: number | null;
 }
 
 export interface EcoSummary {
@@ -193,6 +211,7 @@ export interface PresetRecord {
   observations?: PresetObservation[];
   eco_summary?: EcoSummary | null;
   build_summaries?: BuildSummary[];
+  dataset_summaries?: DatasetSummary[];
   title: string;
   author: string;
   author_verified?: boolean;

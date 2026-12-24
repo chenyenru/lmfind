@@ -165,8 +165,26 @@ class PresetObservation(BaseModel):
     sanity_passed: bool | None = None
     benchmark_dataset: BenchmarkDatasetKind | None = None
     capture_method: CaptureMethodKind | None = None
+    ttft_ms: float | None = Field(default=None, ge=0)
+    niah_recall: float | None = Field(default=None, ge=0, le=1.0)
     is_clean: bool = True
     captured_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+class DatasetSummary(BaseModel):
+    dataset: str
+    capture_method: CaptureMethodKind | None = None
+    runs: int = 1
+    clean_runs: int = 0
+    tg_tps: float
+    pp_tps: float
+    peak_vram_gb: float
+    power_watts: float | None = None
+    tokens_per_watt: float | None = None
+    ttft_ms: float | None = None
+    niah_recall: float | None = None
+    tg_delta_pct: float | None = None
+    pp_delta_pct: float | None = None
 
 
 class EcoSummary(BaseModel):
@@ -256,6 +274,7 @@ class PresetRecord(PresetCreate):
     observations: list[PresetObservation] = Field(default_factory=list)
     eco_summary: EcoSummary | None = None
     build_summaries: list[BuildSummary] = Field(default_factory=list)
+    dataset_summaries: list[DatasetSummary] = Field(default_factory=list)
     pp_samples: list[float] = Field(default_factory=list)
     tg_samples: list[float] = Field(default_factory=list)
     vram_samples: list[float] = Field(default_factory=list)

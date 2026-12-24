@@ -368,7 +368,8 @@ def matches_filters(preset: PresetRecord, query: MatchRequest) -> bool:
             else None
         )
         obs_ds = {o.benchmark_dataset for o in preset.observations if o.benchmark_dataset}
-        if inferred_ds != query.dataset and query.dataset not in obs_ds:
+        summary_ds = {d.dataset for d in preset.dataset_summaries}
+        if inferred_ds != query.dataset and query.dataset not in obs_ds and query.dataset not in summary_ds:
             return False
     if query.capture_method:
         preset_cm = preset.attestation.capture_method if preset.attestation else None

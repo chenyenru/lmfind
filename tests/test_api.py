@@ -480,3 +480,77 @@ def test_server_overwrites_untrusted_title_notes_and_tags(tmp_path: Path):
     assert any(item["preset"]["id"] == created["id"] for item in by_ds)
     by_other = client.get("/api/presets", params={"dataset": "ruler"}).json()
     assert not any(item["preset"]["id"] == created["id"] for item in by_other)
+
+
+def test_multiple_datasets_same_setup_aggregated_in_detail(tmp_path: Path):
+    client = _client(tmp_path)
+    hw_base, model, config, metrics_base = _sample_components()
+
+    def _submit_ds(
+        author: str,
+        dataset: str,
+        capture_method: str,
+        tg: float,
+        pp: float,
+        ttft_ms: float | None = None,
+        niah_recall: float | None = None,
+    ):
+        m = metrics_base.model_copy(
+            update={
+                "tg_tps": tg,
+                "pp_tps": pp,
+                "benchmark_dataset": dataset,
+                "ttft_ms": ttft_ms,
+                "niah_recall": niah_recall,
+                "environment": EnvironmentState(power_mode="ac", power_tier="stock", thermal_state="nominal"),
+            }
+        )
+        att = build_client_attestation(
+            hardware=hw_base,
+            model=model,
+            config=config,
+            metrics=m,
+            capture_method=capture_method,
+            config_source="live_server" if capture_method == "live_server_probe" else "wrapped_cmd",
+        )
+        res = client.post(
+            "/api/presets",
+            json={
+                "title": "RTX 4070 Super 12GB · Qwen3-8B Q6_K",
+                "author": author,
+                "hardware": hw_base.model_dump(mode="json"),
+                "model": model.model_dump(mode="json"),
+                "config": config.model_dump(mode="json"),
+                "metrics": m.model_dump(mode="json"),
+                "attestation": att.model_dump(mode="json"),
+            },
+        )
+        assert res.status_code == 201
+        return res.json()
+
+    # Submit 4 different datasets for the exact same setup (out of canonical order)
+    r1 = _submit_ds("u1", "ruler", "live_server_probe", tg=70.0, pp=1500.0, ttft_ms=340.0, niah_recall=1.0)
+    r2 = _submit_ds("u2", "wikitext-2", "live_server_probe", tg=75.0, pp=1600.0, ttft_ms=290.0)
+    r3 = _submit_ds("u3", "llama-bench", "llama_bench", tg=82.5, pp=1920.0)
+    r4 = _submit_ds("u4", "random", "live_server_probe", tg=72.0, pp=1560.0, ttft_ms=310.0)
+
+    # All 4 datapoints land in the same setup preset simultaneously
+    assert r1["id"] == r2["id"] == r3["id"] == r4["id"]
+    assert len(r4["observations"]) == 4
+
+    ds_summaries = r4["dataset_summaries"]
+    assert [d["dataset"] for d in ds_summaries] == ["wikitext-2", "ruler", "random", "llama-bench"]
+    by_name = {d["dataset"]: d for d in ds_summaries}
+    assert by_name["wikitext-2"]["tg_tps"] == 75.0
+    assert by_name["wikitext-2"]["tg_delta_pct"] == 0.0
+    assert by_name["ruler"]["niah_recall"] == 1.0
+    assert by_name["ruler"]["ttft_ms"] == 340.0
+    assert by_name["llama-bench"]["tg_tps"] == 82.5
+    assert by_name["llama-bench"]["tg_delta_pct"] == 10.0
+    assert by_name["llama-bench"]["pp_delta_pct"] == 20.0
+
+    # Filtering by any of the datasets finds this setup
+    for ds_name in ("wikitext-2", "ruler", "random", "llama-bench"):
+        matched = client.get("/api/presets", params={"dataset": ds_name}).json()
+        assert any(item["preset"]["id"] == r4["id"] for item in matched)
+        assert f"dataset-{ds_name}" in r4["tags"]

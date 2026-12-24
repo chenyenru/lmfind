@@ -2,7 +2,11 @@ import { useEffect, useState } from "react";
 import { Check, CheckCircle2, Copy, Download, ExternalLink, LogIn, Terminal, ThumbsUp, X } from "lucide-react";
 import { fetchPresetExport, upvotePreset } from "../api";
 import type { AuthUser, ContextPoint, MatchedPreset, PresetExportBundle, PresetRecord } from "../types";
-import { extractBuildLabel, SubmissionDatapointsChart } from "./SubmissionDatapointsChart";
+import {
+  extractBuildLabel,
+  extractDatasetLabel,
+  SubmissionDatapointsChart,
+} from "./SubmissionDatapointsChart";
 
 interface Props {
   item: MatchedPreset | null;
@@ -96,6 +100,7 @@ export function PresetDetailDrawer({ item, authUser, onClose, onUpvoted }: Props
   const [pinnedObsIdx, setPinnedObsIdx] = useState<number | null>(null);
   const [hoveredObsIdx, setHoveredObsIdx] = useState<number | null>(null);
   const [activeBuildLabel, setActiveBuildLabel] = useState<string | null>(null);
+  const [activeDataset, setActiveDataset] = useState<string | null>(null);
   const activeObsIdx = hoveredObsIdx ?? pinnedObsIdx;
 
   useEffect(() => {
@@ -104,6 +109,7 @@ export function PresetDetailDrawer({ item, authUser, onClose, onUpvoted }: Props
     setPinnedObsIdx(null);
     setHoveredObsIdx(null);
     setActiveBuildLabel(null);
+    setActiveDataset(null);
     setVoteNotice(null);
     fetchPresetExport(item.preset.id)
       .then((res) => {
@@ -385,27 +391,179 @@ export function PresetDetailDrawer({ item, authUser, onClose, onUpvoted }: Props
         {preset.observations && preset.observations.length > 0 && (() => {
           const obs = preset.observations;
           const builds = preset.build_summaries ?? [];
+          const datasets = preset.dataset_summaries ?? [];
+          const fallbackDs = preset.metrics.benchmark_dataset ?? null;
+          const fallbackCm = preset.attestation?.capture_method ?? null;
           const tgVals = obs.map((o) => o.tg_tps);
           const minTg = Math.min(...tgVals);
           const maxTg = Math.max(...tgVals);
           const cleanCount = obs.filter((o) => o.is_clean).length;
+          const hasAnyTtftOrRecall = datasets.some((d) => d.ttft_ms != null || d.niah_recall != null);
           const visibleObs = [...obs]
-            .map((o, origIdx) => ({ o, origIdx }))
+            .map((o, origIdx) => ({
+              o,
+              origIdx,
+              dsLbl: extractDatasetLabel(o, fallbackDs, fallbackCm),
+            }))
             .reverse()
             .filter(
-              ({ o }) => !activeBuildLabel || extractBuildLabel(o.engine_version) === activeBuildLabel
+              ({ o, dsLbl }) =>
+                (!activeBuildLabel || extractBuildLabel(o.engine_version) === activeBuildLabel) &&
+                (!activeDataset || dsLbl === activeDataset)
             );
           return (
             <div className="section-block">
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 8 }}>
                 <h3 className="section-title" style={{ margin: 0 }}>
-                  Community Runs, Engine Builds &amp; Power Breakdown
+                  Community Runs, Datasets, Engine Builds &amp; Power Breakdown
                 </h3>
                 <span className="mono" style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
                   {preset.confirmations} setup{preset.confirmations === 1 ? "" : "s"} · {obs.length} run{obs.length === 1 ? "" : "s"} ({cleanCount} clean)
+                  {datasets.length > 1 ? ` · ${datasets.length} datasets` : ""}
                   {obs.length > 1 ? ` · range ${minTg.toFixed(1)}–${maxTg.toFixed(1)} t/s` : ""}
                 </span>
               </div>
+
+              {datasets.length >= 1 && (
+                <div className="build-cmp-card">
+                  <div className="build-cmp-header">
+                    <span style={{ fontSize: 11.5, fontWeight: 600, color: "var(--text-muted)" }}>
+                      {datasets.length >= 2
+                        ? `Benchmark Datasets on This Setup (${datasets.length} datasets side-by-side · click to filter)`
+                        : `Benchmark Dataset on This Setup (${datasets[0].dataset})`}
+                    </span>
+                    {activeDataset && (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        style={{ padding: "2px 8px", fontSize: 11 }}
+                        onClick={() => setActiveDataset(null)}
+                      >
+                        Showing {activeDataset} · Show all
+                      </button>
+                    )}
+                  </div>
+                  <table className="build-cmp-table">
+                    <thead>
+                      <tr>
+                        <th>Dataset / Method</th>
+                        <th className="num">Decode (TG)</th>
+                        <th className="num">Prefill (PP)</th>
+                        <th className="num">{hasAnyTtftOrRecall ? "TTFT / Recall" : "Peak Mem"}</th>
+                        <th className="num">Power / Eff</th>
+                        <th className="num">Runs</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {datasets.map((d, dIdx) => {
+                        const isSelectedDs = activeDataset === d.dataset;
+                        const methodTag =
+                          d.capture_method === "llama_bench" || d.dataset === "llama-bench"
+                            ? "bare-metal"
+                            : d.capture_method === "vllm_bench" || d.dataset === "vllm-random"
+                              ? "vllm-bench"
+                              : "live probe";
+                        const deltaClass =
+                          dIdx === 0 || d.tg_delta_pct == null || Math.abs(d.tg_delta_pct) < 0.5
+                            ? "delta-base"
+                            : d.tg_delta_pct > 0
+                              ? "delta-pos"
+                              : "delta-neg";
+                        const deltaLabel =
+                          dIdx === 0 || d.tg_delta_pct == null
+                            ? "BASE"
+                            : `${d.tg_delta_pct > 0 ? "▲ +" : "▼ "}${d.tg_delta_pct.toFixed(1)}%`;
+                        return (
+                          <tr
+                            key={d.dataset}
+                            className={isSelectedDs ? "active-build" : ""}
+                            style={{ cursor: datasets.length >= 2 ? "pointer" : "default" }}
+                            onClick={() => {
+                              if (datasets.length < 2) return;
+                              setActiveDataset((prev) => (prev === d.dataset ? null : d.dataset));
+                            }}
+                          >
+                            <td className="mono">
+                              <span style={{ fontWeight: 700 }}>{d.dataset}</span>
+                              <span
+                                className="badge badge-method"
+                                style={{ marginLeft: 6, verticalAlign: "middle" }}
+                              >
+                                {methodTag}
+                              </span>
+                            </td>
+                            <td className="num mono">
+                              <span style={{ fontWeight: 700, color: "var(--accent)" }}>
+                                {d.tg_tps.toFixed(1)} t/s
+                              </span>
+                              {datasets.length >= 2 && (
+                                <span
+                                  className={`build-chip ${deltaClass}`}
+                                  style={{ marginLeft: 6, marginTop: 0 }}
+                                >
+                                  {deltaLabel}
+                                </span>
+                              )}
+                            </td>
+                            <td className="num mono">
+                              <span>{d.pp_tps.toFixed(0)} t/s</span>
+                              {datasets.length >= 2 &&
+                                dIdx > 0 &&
+                                d.pp_delta_pct != null &&
+                                Math.abs(d.pp_delta_pct) >= 0.5 && (
+                                  <span
+                                    style={{
+                                      marginLeft: 5,
+                                      fontSize: 10,
+                                      fontWeight: 600,
+                                      color: d.pp_delta_pct > 0 ? "var(--green)" : "var(--red)",
+                                    }}
+                                  >
+                                    {d.pp_delta_pct > 0
+                                      ? `+${d.pp_delta_pct.toFixed(0)}%`
+                                      : `${d.pp_delta_pct.toFixed(0)}%`}
+                                  </span>
+                                )}
+                            </td>
+                            <td className="num mono">
+                              {hasAnyTtftOrRecall ? (
+                                d.ttft_ms != null || d.niah_recall != null ? (
+                                  <>
+                                    {d.ttft_ms != null ? `${d.ttft_ms.toFixed(0)}ms` : ""}
+                                    {d.ttft_ms != null && d.niah_recall != null ? " · " : ""}
+                                    {d.niah_recall != null
+                                      ? `${Math.round(d.niah_recall * 100)}%`
+                                      : ""}
+                                  </>
+                                ) : (
+                                  `${d.peak_vram_gb.toFixed(1)}G`
+                                )
+                              ) : (
+                                `${d.peak_vram_gb.toFixed(1)}G`
+                              )}
+                            </td>
+                            <td className="num mono">
+                              {d.power_watts != null ? (
+                                <>
+                                  {Math.round(d.power_watts)}W
+                                  {d.tokens_per_watt != null
+                                    ? ` · ${d.tokens_per_watt.toFixed(2)}`
+                                    : ""}
+                                </>
+                              ) : (
+                                "—"
+                              )}
+                            </td>
+                            <td className="num mono">
+                              {d.runs} ({d.clean_runs} clean)
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
 
               {builds.length >= 2 && (
                 <div className="build-cmp-card">
@@ -540,9 +698,14 @@ export function PresetDetailDrawer({ item, authUser, onClose, onUpvoted }: Props
               )}
 
               <SubmissionDatapointsChart
+                key={preset.id}
                 observations={obs}
                 buildSummaries={builds}
+                datasetSummaries={datasets}
                 activeBuildLabel={activeBuildLabel}
+                activeDataset={activeDataset}
+                fallbackDataset={fallbackDs}
+                fallbackMethod={fallbackCm}
                 cleanMedianTg={preset.metrics.tg_tps}
                 cleanMedianPp={preset.metrics.pp_tps}
                 selectedIdx={activeObsIdx}
@@ -554,7 +717,7 @@ export function PresetDetailDrawer({ item, authUser, onClose, onUpvoted }: Props
                 <table className="obs-table">
                   <thead>
                     <tr>
-                      <th>Contributor &amp; Build</th>
+                      <th>Contributor, Build &amp; Dataset</th>
                       <th className="num">Decode</th>
                       <th className="num">Prefill</th>
                       <th className="num">Power / Eff</th>
@@ -563,7 +726,7 @@ export function PresetDetailDrawer({ item, authUser, onClose, onUpvoted }: Props
                     </tr>
                   </thead>
                   <tbody>
-                    {visibleObs.map(({ o, origIdx }) => (
+                    {visibleObs.map(({ o, origIdx, dsLbl }) => (
                         <tr
                           key={`${o.author}-${o.captured_at}-${origIdx}`}
                           className={activeObsIdx === origIdx ? "active-obs" : ""}
@@ -590,20 +753,9 @@ export function PresetDetailDrawer({ item, authUser, onClose, onUpvoted }: Props
                               `@${o.author}`
                             )}
                           </div>
-                          <div className="subline mono">
+                          <div className="subline mono" style={{ alignItems: "center" }}>
                             <span>{o.engine_version}</span>
-                            {(o.benchmark_dataset || o.capture_method) && (
-                              <>
-                                <span>·</span>
-                                <span>
-                                  {o.capture_method === "llama_bench"
-                                    ? "llama-bench"
-                                    : o.capture_method === "vllm_bench"
-                                      ? "vllm-bench"
-                                      : o.benchmark_dataset ?? "live"}
-                                </span>
-                              </>
-                            )}
+                            <span className="badge badge-method">{dsLbl}</span>
                           </div>
                         </td>
                         <td className="num mono" style={{ color: "var(--accent)", fontWeight: 600 }}>
@@ -798,10 +950,19 @@ export function PresetDetailDrawer({ item, authUser, onClose, onUpvoted }: Props
                 </span>
               </div>
             )}
-            {preset.metrics.benchmark_dataset && (
+            {((preset.dataset_summaries && preset.dataset_summaries.length > 0) ||
+              preset.metrics.benchmark_dataset) && (
               <div className="spec-row">
-                <span>Benchmark Dataset</span>
-                <span className="mono">{preset.metrics.benchmark_dataset}</span>
+                <span>
+                  {preset.dataset_summaries && preset.dataset_summaries.length > 1
+                    ? "Benchmark Datasets"
+                    : "Benchmark Dataset"}
+                </span>
+                <span className="mono">
+                  {preset.dataset_summaries && preset.dataset_summaries.length > 0
+                    ? preset.dataset_summaries.map((d) => d.dataset).join(" · ")
+                    : preset.metrics.benchmark_dataset}
+                </span>
               </div>
             )}
             {preset.metrics.niah_recall != null && (

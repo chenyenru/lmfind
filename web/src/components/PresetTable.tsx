@@ -307,6 +307,17 @@ export function PresetTable({
                     <div style={{ display: "flex", alignItems: "center", gap: 5, flexWrap: "wrap" }}>
                       <span className={`badge ${engineClass}`}>{preset.config.engine}</span>
                       {(() => {
+                        const dsSummaries = preset.dataset_summaries ?? [];
+                        if (dsSummaries.length >= 2) {
+                          const tip = dsSummaries
+                            .map((d) => `${d.dataset}: ${d.tg_tps.toFixed(1)} t/s TG · ${d.pp_tps.toFixed(0)} t/s PP (${d.runs} run${d.runs === 1 ? "" : "s"})`)
+                            .join("\n");
+                          return (
+                            <span className="badge badge-method" title={tip}>
+                              {dsSummaries.length} datasets
+                            </span>
+                          );
+                        }
                         const cm = preset.attestation?.capture_method;
                         const ds = preset.metrics.benchmark_dataset;
                         const label =

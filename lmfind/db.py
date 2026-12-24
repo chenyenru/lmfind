@@ -15,6 +15,8 @@ from typing import Iterator
 from lmfind.attestation import compute_config_fingerprint, synthesize_preset_metadata
 from lmfind.schemas import (
     BuildSummary,
+    CaptureMethodKind,
+    DatasetSummary,
     EcoSummary,
     FacetsResponse,
     PresetCreate,
@@ -24,6 +26,38 @@ from lmfind.schemas import (
     is_valid_hf_repo,
     normalize_hf_repo,
 )
+
+
+_DATASET_SORT_ORDER: dict[str, int] = {
+    "wikitext-2": 0,
+    "ruler": 1,
+    "random": 2,
+    "llama-bench": 3,
+    "vllm-random": 4,
+    "live": 5,
+}
+
+
+def extract_dataset_label(
+    benchmark_dataset: str | None,
+    capture_method: str | None,
+    fallback_dataset: str | None = None,
+    fallback_method: str | None = None,
+) -> str:
+    """Normalize an observation's benchmark dataset / method into a canonical grouping label."""
+    ds = benchmark_dataset or fallback_dataset
+    if ds:
+        return ds
+    cm = capture_method or fallback_method
+    if cm == "llama_bench":
+        return "llama-bench"
+    if cm == "vllm_bench":
+        return "vllm-random"
+    return "live"
+
+
+def _dataset_sort_key(label: str) -> tuple[int, str]:
+    return (_DATASET_SORT_ORDER.get(label, 99), label)
 
 
 def extract_build_label(version: str) -> str:
@@ -110,6 +144,8 @@ def _build_observation(payload: PresetCreate) -> PresetObservation:
         sanity_passed=m.sanity_passed,
         benchmark_dataset=m.benchmark_dataset,
         capture_method=payload.attestation.capture_method if payload.attestation else None,
+        ttft_ms=m.ttft_ms,
+        niah_recall=m.niah_recall,
         is_clean=is_clean,
         captured_at=payload.attestation.captured_at if payload.attestation else datetime.now(timezone.utc),
     )
@@ -187,6 +223,73 @@ def _recompute_consensus(record: PresetRecord) -> None:
         mark_idx = latest_clean_idx if latest_clean_idx is not None else len(build_summaries) - 1
         build_summaries[mark_idx].is_latest = True
     record.build_summaries = build_summaries
+
+    # 1b. Group observations by benchmark dataset so all datasets on the same setup appear side-by-side
+    fallback_ds = record.metrics.benchmark_dataset
+    fallback_cm = record.attestation.capture_method if record.attestation else None
+    ds_grouped: dict[str, list[PresetObservation]] = {}
+    for o in obs:
+        ds_label = extract_dataset_label(
+            o.benchmark_dataset,
+            o.capture_method,
+            fallback_dataset=fallback_ds if (o.benchmark_dataset is None and o.capture_method is None) else None,
+            fallback_method=fallback_cm if (o.benchmark_dataset is None and o.capture_method is None) else None,
+        )
+        ds_grouped.setdefault(ds_label, []).append(o)
+
+    dataset_summaries: list[DatasetSummary] = []
+    for ds_label in sorted(ds_grouped.keys(), key=_dataset_sort_key):
+        d_obs = ds_grouped[ds_label]
+        d_clean = [o for o in d_obs if o.is_clean]
+        d_pool = d_clean if d_clean else d_obs
+        d_tg = round(statistics.median([o.tg_tps for o in d_pool]), 2)
+        d_pp = round(statistics.median([o.pp_tps for o in d_pool]), 2)
+        d_vram = round(statistics.median([o.peak_vram_gb for o in d_pool]), 2)
+        d_w_vals = [o.power_watts for o in d_pool if o.power_watts is not None and o.power_watts > 0]
+        d_w = round(statistics.median(d_w_vals), 1) if d_w_vals else None
+        d_tpw = round(d_tg / d_w, 3) if d_w and d_w > 0 else None
+        d_ttft_vals = [o.ttft_ms for o in d_pool if o.ttft_ms is not None and o.ttft_ms > 0]
+        d_ttft = round(statistics.median(d_ttft_vals), 1) if d_ttft_vals else None
+        d_niah_vals = [o.niah_recall for o in d_pool if o.niah_recall is not None]
+        d_niah = round(statistics.median(d_niah_vals), 3) if d_niah_vals else None
+        rep_cm: CaptureMethodKind | None = next((o.capture_method for o in reversed(d_obs) if o.capture_method), None)
+        if rep_cm is None:
+            if ds_label == "llama-bench":
+                rep_cm = "llama_bench"
+            elif ds_label == "vllm-random":
+                rep_cm = "vllm_bench"
+            elif fallback_cm is not None:
+                rep_cm = fallback_cm
+
+        dataset_summaries.append(
+            DatasetSummary(
+                dataset=ds_label,
+                capture_method=rep_cm,
+                runs=len(d_obs),
+                clean_runs=len(d_clean),
+                tg_tps=d_tg,
+                pp_tps=d_pp,
+                peak_vram_gb=d_vram,
+                power_watts=d_w,
+                tokens_per_watt=d_tpw,
+                ttft_ms=d_ttft,
+                niah_recall=d_niah,
+            )
+        )
+
+    if len(dataset_summaries) >= 2:
+        ds_base = next((d for d in dataset_summaries if d.clean_runs > 0), dataset_summaries[0])
+        for d in dataset_summaries:
+            if d is ds_base:
+                d.tg_delta_pct = 0.0
+                d.pp_delta_pct = 0.0
+            else:
+                if ds_base.tg_tps > 0:
+                    d.tg_delta_pct = round(((d.tg_tps - ds_base.tg_tps) / ds_base.tg_tps) * 100.0, 1)
+                if ds_base.pp_tps > 0:
+                    d.pp_delta_pct = round(((d.pp_tps - ds_base.pp_tps) / ds_base.pp_tps) * 100.0, 1)
+
+    record.dataset_summaries = dataset_summaries
 
     # 2. Pin headline metrics to the latest clean build (so old slow builds don't dilute new build gains)
     if latest_clean_pool:
@@ -323,7 +426,7 @@ class PresetStore:
             record.confirmed_hw_fingerprints = [record.attestation.hardware_fingerprint]
         if not record.observations:
             record.observations = [_build_observation(record)]
-        if not record.build_summaries:
+        if not record.build_summaries or not record.dataset_summaries:
             _recompute_consensus(record)
         with self._connect() as conn:
             conn.execute(
@@ -364,7 +467,7 @@ class PresetStore:
             )
         if not record.observations:
             record.observations = [_build_observation(record)]
-        if not record.build_summaries:
+        if not record.build_summaries or not record.dataset_summaries:
             _recompute_consensus(record)
         with self._connect() as conn:
             conn.execute(
@@ -443,6 +546,13 @@ class PresetStore:
                 new_obs = _build_observation(payload)
                 existing.observations = [*existing.observations[-49:], new_obs]
                 _recompute_consensus(existing)
+
+                ds_tag = extract_dataset_label(
+                    payload.metrics.benchmark_dataset,
+                    payload.attestation.capture_method if payload.attestation else None,
+                )
+                if ds_tag and ds_tag != "live" and f"dataset-{ds_tag}" not in existing.tags:
+                    existing.tags = sorted({*existing.tags, f"dataset-{ds_tag}"})
 
                 if payload.verification == "cli_verified":
                     existing.verification = "cli_verified"
@@ -529,7 +639,7 @@ class PresetStore:
             return record
 
     def _hydrate(self, record: PresetRecord) -> PresetRecord:
-        if record.observations and not record.build_summaries:
+        if record.observations and (not record.build_summaries or not record.dataset_summaries):
             _recompute_consensus(record)
         return record
 

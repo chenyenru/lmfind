@@ -1,10 +1,14 @@
 import { useState } from "react";
-import type { BuildSummary, PresetObservation } from "../types";
+import type { BuildSummary, DatasetSummary, PresetObservation } from "../types";
 
 interface Props {
   observations: PresetObservation[];
   buildSummaries?: BuildSummary[];
+  datasetSummaries?: DatasetSummary[];
   activeBuildLabel?: string | null;
+  activeDataset?: string | null;
+  fallbackDataset?: string | null;
+  fallbackMethod?: string | null;
   cleanMedianTg: number;
   cleanMedianPp: number;
   selectedIdx: number | null;
@@ -12,8 +16,21 @@ interface Props {
   onPinIdx: (idx: number) => void;
 }
 
-type PlotMode = "by_build" | "power_vs_tg" | "pp_vs_tg";
+type PlotMode = "by_dataset" | "by_build" | "power_vs_tg" | "pp_vs_tg";
 type ObsKind = "clean" | "eco" | "excluded";
+
+export function extractDatasetLabel(
+  o: PresetObservation,
+  fallbackDataset?: string | null,
+  fallbackMethod?: string | null
+): string {
+  const ds = o.benchmark_dataset ?? (o.capture_method == null ? fallbackDataset : null);
+  if (ds) return ds;
+  const cm = o.capture_method ?? fallbackMethod;
+  if (cm === "llama_bench") return "llama-bench";
+  if (cm === "vllm_bench") return "vllm-random";
+  return "live";
+}
 
 export function extractBuildLabel(version: string): string {
   const v = (version || "unknown").trim();
@@ -100,21 +117,35 @@ function DatapointMarker({
 export function SubmissionDatapointsChart({
   observations,
   buildSummaries = [],
+  datasetSummaries = [],
   activeBuildLabel = null,
+  activeDataset = null,
+  fallbackDataset = null,
+  fallbackMethod = null,
   cleanMedianTg,
   cleanMedianPp,
   selectedIdx,
   onHoverIdx,
   onPinIdx,
 }: Props) {
+  const hasDatasets = datasetSummaries.length >= 2;
   const hasBuilds = buildSummaries.length >= 2;
   const hasPower = observations.filter((o) => o.power_watts != null && o.power_watts > 0).length >= 2;
-  const defaultMode: PlotMode = hasBuilds ? "by_build" : hasPower ? "power_vs_tg" : "pp_vs_tg";
+  const defaultMode: PlotMode = hasDatasets
+    ? "by_dataset"
+    : hasBuilds
+      ? "by_build"
+      : hasPower
+        ? "power_vs_tg"
+        : "pp_vs_tg";
   const [mode, setMode] = useState<PlotMode>(defaultMode);
 
   if (observations.length === 0) return null;
 
   let activeMode: PlotMode = mode;
+  if (activeMode === "by_dataset" && !hasDatasets) {
+    activeMode = hasBuilds ? "by_build" : hasPower ? "power_vs_tg" : "pp_vs_tg";
+  }
   if (activeMode === "by_build" && !hasBuilds) activeMode = hasPower ? "power_vs_tg" : "pp_vs_tg";
   if (activeMode === "power_vs_tg" && !hasPower) activeMode = "pp_vs_tg";
 
@@ -126,35 +157,60 @@ export function SubmissionDatapointsChart({
   const padB = 34;
 
   const isBuildMode = activeMode === "by_build";
+  const isDatasetMode = activeMode === "by_dataset";
+  const isDiscreteMode = isBuildMode || isDatasetMode;
 
-  // Build coordinate mapping
+  // Build & dataset coordinate mappings
   const buildIndexByLabel = new Map<string, number>();
   buildSummaries.forEach((b, i) => buildIndexByLabel.set(b.build_label, i));
 
-  // Count observations per build for deterministic horizontal jitter in by_build mode
+  const datasetIndexByLabel = new Map<string, number>();
+  datasetSummaries.forEach((d, i) => datasetIndexByLabel.set(d.dataset, i));
+
+  // Count observations per discrete slot for deterministic horizontal jitter
   const perBuildCounts = new Map<string, number[]>();
+  const perDatasetCounts = new Map<string, number[]>();
   observations.forEach((obs, idx) => {
-    const lbl = extractBuildLabel(obs.engine_version);
-    const list = perBuildCounts.get(lbl) ?? [];
-    list.push(idx);
-    perBuildCounts.set(lbl, list);
+    const bLbl = extractBuildLabel(obs.engine_version);
+    const bList = perBuildCounts.get(bLbl) ?? [];
+    bList.push(idx);
+    perBuildCounts.set(bLbl, bList);
+
+    const dLbl = extractDatasetLabel(obs, fallbackDataset, fallbackMethod);
+    const dList = perDatasetCounts.get(dLbl) ?? [];
+    dList.push(idx);
+    perDatasetCounts.set(dLbl, dList);
   });
 
   const plotPts = observations
     .map((obs, idx) => {
       const buildLbl = extractBuildLabel(obs.engine_version);
+      const dsLbl = extractDatasetLabel(obs, fallbackDataset, fallbackMethod);
+      if (isDatasetMode) {
+        const dIdx = datasetIndexByLabel.get(dsLbl);
+        if (dIdx == null) return null;
+        return { obs, idx, xVal: dIdx, yVal: obs.tg_tps, buildLbl, dsLbl };
+      }
       if (isBuildMode) {
         const bIdx = buildIndexByLabel.get(buildLbl);
         if (bIdx == null) return null;
-        return { obs, idx, xVal: bIdx, yVal: obs.tg_tps, buildLbl };
+        return { obs, idx, xVal: bIdx, yVal: obs.tg_tps, buildLbl, dsLbl };
       }
       const xVal = activeMode === "power_vs_tg" ? obs.power_watts : obs.pp_tps;
       if (xVal == null || xVal <= 0) return null;
-      return { obs, idx, xVal, yVal: obs.tg_tps, buildLbl };
+      return { obs, idx, xVal, yVal: obs.tg_tps, buildLbl, dsLbl };
     })
     .filter(
-      (p): p is { obs: PresetObservation; idx: number; xVal: number; yVal: number; buildLbl: string } =>
-        p !== null
+      (
+        p
+      ): p is {
+        obs: PresetObservation;
+        idx: number;
+        xVal: number;
+        yVal: number;
+        buildLbl: string;
+        dsLbl: string;
+      } => p !== null
     );
 
   if (plotPts.length === 0) return null;
@@ -163,6 +219,7 @@ export function SubmissionDatapointsChart({
     ...plotPts.map((p) => p.yVal),
     cleanMedianTg,
     ...buildSummaries.map((b) => b.tg_tps),
+    ...datasetSummaries.map((d) => d.tg_tps),
   ];
   const rawMinY = Math.min(...yCandidates);
   const rawMaxY = Math.max(...yCandidates);
@@ -179,13 +236,15 @@ export function SubmissionDatapointsChart({
   const toXNumeric = (v: number) =>
     padL + ((v - minX) / Math.max(maxX - minX, 1e-6)) * (width - padL - padR);
 
-  const toXBuildSlot = (slotIdx: number) => {
-    const n = buildSummaries.length;
-    if (n <= 1) return (padL + width - padR) / 2;
+  const toXSlot = (slotIdx: number, count: number) => {
+    if (count <= 1) return (padL + width - padR) / 2;
     const innerPad = 54;
     const usable = width - padL - padR - innerPad * 2;
-    return padL + innerPad + (slotIdx / (n - 1)) * usable;
+    return padL + innerPad + (slotIdx / (count - 1)) * usable;
   };
+
+  const toXBuildSlot = (slotIdx: number) => toXSlot(slotIdx, buildSummaries.length);
+  const toXDatasetSlot = (slotIdx: number) => toXSlot(slotIdx, datasetSummaries.length);
 
   const toY = (v: number) =>
     height - padB - ((v - minY) / Math.max(maxY - minY, 1e-6)) * (height - padT - padB);
@@ -243,6 +302,16 @@ export function SubmissionDatapointsChart({
         </div>
 
         <div style={{ display: "inline-flex", gap: 5, flexWrap: "wrap" }}>
+          {hasDatasets && (
+            <button
+              type="button"
+              className={`pill ${activeMode === "by_dataset" ? "active" : ""}`}
+              style={{ padding: "2px 8px", fontSize: 11 }}
+              onClick={() => setMode("by_dataset")}
+            >
+              By Dataset
+            </button>
+          )}
           {hasBuilds && (
             <button
               type="button"
@@ -299,9 +368,59 @@ export function SubmissionDatapointsChart({
           );
         })}
 
-        {/* X ticks: discrete builds vs continuous metric */}
-        {isBuildMode
-          ? buildSummaries.map((b, i) => {
+        {/* X ticks: discrete datasets / builds vs continuous metric */}
+        {isDatasetMode
+          ? datasetSummaries.map((d, i) => {
+              const x = toXDatasetSlot(i);
+              const isHighlighted = activeDataset === d.dataset;
+              const deltaStr =
+                d.tg_delta_pct == null || i === 0
+                  ? "base"
+                  : `${d.tg_delta_pct > 0 ? "▲+" : "▼"}${d.tg_delta_pct.toFixed(1)}%`;
+              const deltaFill =
+                d.tg_delta_pct == null || i === 0
+                  ? "#5f5e57"
+                  : d.tg_delta_pct > 0
+                    ? "#006d5b"
+                    : "#9f1d22";
+              return (
+                <g key={`d-${d.dataset}`}>
+                  <line
+                    x1={x}
+                    y1={padT}
+                    x2={x}
+                    y2={height - padB}
+                    stroke={isHighlighted ? "#c84b00" : "#e2dfd6"}
+                    strokeWidth={isHighlighted ? "1.6" : "1"}
+                    strokeDasharray={isHighlighted ? undefined : "2 3"}
+                  />
+                  <text
+                    x={x}
+                    y={height - 18}
+                    textAnchor="middle"
+                    fill={isHighlighted ? "#161614" : "#4b4a44"}
+                    fontWeight={isHighlighted ? 700 : 600}
+                    fontSize="10"
+                    fontFamily="JetBrains Mono, monospace"
+                  >
+                    {d.dataset}
+                  </text>
+                  <text
+                    x={x}
+                    y={height - 6}
+                    textAnchor="middle"
+                    fill={deltaFill}
+                    fontWeight={600}
+                    fontSize="9"
+                    fontFamily="JetBrains Mono, monospace"
+                  >
+                    {deltaStr}
+                  </text>
+                </g>
+              );
+            })
+          : isBuildMode
+            ? buildSummaries.map((b, i) => {
               const x = toXBuildSlot(i);
               const isHighlighted = activeBuildLabel === b.build_label;
               const deltaStr =
@@ -375,7 +494,7 @@ export function SubmissionDatapointsChart({
         <line x1={padL} y1={padT} x2={padL} y2={height - padB} stroke="#a8a59b" strokeWidth="1" />
 
         {/* Axis labels */}
-        {!isBuildMode && (
+        {!isDiscreteMode && (
           <text
             x={(padL + width - padR) / 2}
             y={height - 2}
@@ -397,8 +516,44 @@ export function SubmissionDatapointsChart({
           Decode (TG t/s)
         </text>
 
-        {/* Clean median progression line (build mode) OR flat clean median line (numeric modes) */}
-        {isBuildMode ? (
+        {/* Per-dataset median bars (dataset mode) OR build trend line (build mode) OR flat clean median line */}
+        {isDatasetMode ? (
+          <g>
+            {datasetSummaries.map((d, i) => {
+              const dx = toXDatasetSlot(i);
+              const dy = toY(d.tg_tps);
+              return (
+                <g key={`dmed-${d.dataset}`}>
+                  <line
+                    x1={dx - 18}
+                    y1={dy}
+                    x2={dx + 18}
+                    y2={dy}
+                    stroke="#006d5b"
+                    strokeWidth="2.4"
+                    strokeLinecap="round"
+                    opacity="0.9"
+                  />
+                  <text
+                    x={dx}
+                    y={dy - 11}
+                    textAnchor="middle"
+                    fill="#006d5b"
+                    fontSize="9.5"
+                    fontWeight="700"
+                    fontFamily="JetBrains Mono, monospace"
+                    paintOrder="stroke"
+                    stroke="#f6f5f0"
+                    strokeWidth="3.5"
+                    strokeLinejoin="round"
+                  >
+                    {d.tg_tps.toFixed(1)} t/s
+                  </text>
+                </g>
+              );
+            })}
+          </g>
+        ) : isBuildMode ? (
           <g>
             {buildTrendPath && (
               <path
@@ -472,9 +627,18 @@ export function SubmissionDatapointsChart({
         )}
 
         {/* Individual user submission datapoints (double-encoded: color + shape) */}
-        {plotPts.map(({ obs, idx, xVal, yVal, buildLbl }) => {
-          let cx = isBuildMode ? toXBuildSlot(xVal) : toXNumeric(xVal);
-          if (isBuildMode) {
+        {plotPts.map(({ obs, idx, xVal, yVal, buildLbl, dsLbl }) => {
+          let cx = isDatasetMode
+            ? toXDatasetSlot(xVal)
+            : isBuildMode
+              ? toXBuildSlot(xVal)
+              : toXNumeric(xVal);
+          if (isDatasetMode) {
+            const siblings = perDatasetCounts.get(dsLbl) ?? [idx];
+            const pos = siblings.indexOf(idx);
+            const spread = siblings.length > 1 ? (pos - (siblings.length - 1) / 2) * 11 : 0;
+            cx += spread;
+          } else if (isBuildMode) {
             const siblings = perBuildCounts.get(buildLbl) ?? [idx];
             const pos = siblings.indexOf(idx);
             const spread = siblings.length > 1 ? (pos - (siblings.length - 1) / 2) * 11 : 0;
@@ -484,15 +648,18 @@ export function SubmissionDatapointsChart({
           const kind = obsKind(obs);
           const color = KIND_STYLE[kind].color;
           const isSelected = selectedIdx === idx;
-          const dimmed = Boolean(activeBuildLabel && activeBuildLabel !== buildLbl);
+          const dimmed = Boolean(
+            (activeBuildLabel && activeBuildLabel !== buildLbl) ||
+              (activeDataset && activeDataset !== dsLbl)
+          );
 
-          const labelOffsetY = !isBuildMode && Math.abs(cy - medY) < 7
+          const labelOffsetY = !isDiscreteMode && Math.abs(cy - medY) < 7
             ? cy >= medY
               ? cy + 12
               : cy - 8
             : cy + 3;
 
-          const showInlineLabel = !isBuildMode || isSelected;
+          const showInlineLabel = !isDiscreteMode || isSelected;
           const placeLeft = cx > width - 120;
 
           return (
@@ -531,6 +698,7 @@ export function SubmissionDatapointsChart({
                   strokeLinejoin="round"
                 >
                   @{obs.author}
+                  {!isDiscreteMode && hasDatasets ? ` (${dsLbl})` : ""}
                 </text>
               )}
             </g>
@@ -540,8 +708,9 @@ export function SubmissionDatapointsChart({
 
       {activePt ? (
         <div className="dp-readout mono">
-          <strong>@{activePt.obs.author}</strong> · {activePt.obs.engine_version} · TG{" "}
-          {activePt.obs.tg_tps.toFixed(1)} t/s · PP {activePt.obs.pp_tps.toFixed(0)} t/s
+          <strong>@{activePt.obs.author}</strong> · {activePt.obs.engine_version} ·{" "}
+          <strong>{activePt.dsLbl}</strong> · TG {activePt.obs.tg_tps.toFixed(1)} t/s · PP{" "}
+          {activePt.obs.pp_tps.toFixed(0)} t/s
           {activePt.obs.power_watts != null
             ? ` · ${Math.round(activePt.obs.power_watts)}W (${(activePt.obs.tokens_per_watt ?? activePt.obs.tg_tps / activePt.obs.power_watts).toFixed(2)} t/s/W)`
             : ""}

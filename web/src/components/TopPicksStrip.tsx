@@ -70,18 +70,28 @@ export function TopPicksStrip({ bundle, rigSummary, onInspect }: Props) {
               <div className="pick-model">
                 <strong>{p.model.name}</strong>
                 <span className="badge badge-quant">{p.model.quant}</span>
-                {(p.metrics.benchmark_dataset || p.attestation?.capture_method) && (
+                {((p.dataset_summaries && p.dataset_summaries.length > 0) ||
+                  p.metrics.benchmark_dataset ||
+                  p.attestation?.capture_method) && (
                   <span
                     className="badge badge-method"
-                    title="Benchmark method & dataset used to measure this setup"
+                    title={
+                      p.dataset_summaries && p.dataset_summaries.length >= 2
+                        ? p.dataset_summaries
+                            .map((d) => `${d.dataset}: ${d.tg_tps.toFixed(1)} t/s`)
+                            .join(" · ")
+                        : "Benchmark method & dataset used to measure this setup"
+                    }
                   >
-                    {p.attestation?.capture_method === "llama_bench"
-                      ? "llama-bench"
-                      : p.attestation?.capture_method === "vllm_bench"
-                        ? "vllm-bench"
-                        : p.metrics.benchmark_dataset
-                          ? `live · ${p.metrics.benchmark_dataset}`
-                          : "live probe"}
+                    {p.dataset_summaries && p.dataset_summaries.length >= 2
+                      ? `${p.dataset_summaries.length} datasets`
+                      : p.attestation?.capture_method === "llama_bench"
+                        ? "llama-bench"
+                        : p.attestation?.capture_method === "vllm_bench"
+                          ? "vllm-bench"
+                          : p.metrics.benchmark_dataset
+                            ? `live · ${p.metrics.benchmark_dataset}`
+                            : "live probe"}
                   </span>
                 )}
               </div>
