@@ -41,9 +41,6 @@ export function TopPicksStrip({ bundle, rigSummary, onInspect }: Props) {
       <div className="picks-header">
         <div>
           <h2>Recommended Setups for {rigSummary}</h2>
-          <p>
-            Ranked from real client captures — copy a verified command and launch right away
-          </p>
         </div>
         <span className="mono" style={{ fontSize: 12, color: "var(--text-dim)" }}>
           {bundle.total_fitting} fitting setups

@@ -16,9 +16,6 @@ export function Header({ stats, authUser, onOpenSubmit }: Props) {
           <h1>
             lmfind <span className="brand-tag">prototype v0.1</span>
           </h1>
-          <p>
-            Client-attested local LLM benchmarks &amp; downloadable tuning presets matched to your hardware
-          </p>
         </div>
       </div>
 
