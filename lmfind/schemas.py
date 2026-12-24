@@ -86,6 +86,9 @@ class HardwareProfile(BaseModel):
     total_vram_gb: float = Field(..., ge=0)
     system_ram_gb: float = Field(..., ge=0)
     cpu: str = "Unknown CPU"
+    cpu_cores: int | None = Field(default=None, ge=1)
+    cpu_threads: int | None = Field(default=None, ge=1)
+    cpu_simd: list[str] = Field(default_factory=list)
     os: OSKind = "linux"
     backend: BackendKind = "cuda"
     driver_version: str | None = None

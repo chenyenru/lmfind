@@ -62,7 +62,79 @@ def _detect_cpu(os_kind: OSKind) -> str:
                         return line.split(":", 1)[1].strip()
         except OSError:
             pass
+    elif os_kind == "windows":
+        wmic = _run(["wmic", "cpu", "get", "Name"])
+        if wmic:
+            lines = [ln.strip() for ln in wmic.splitlines() if ln.strip() and ln.strip().lower() != "name"]
+            if lines:
+                return lines[0]
     return platform.processor() or platform.machine() or "Unknown CPU"
+
+
+def _detect_cpu_topology(os_kind: OSKind) -> tuple[int | None, int | None, list[str]]:
+    """Detect physical CPU cores, logical threads, and key SIMD extensions (AVX-512/AVX2/AMX/NEON)."""
+    threads = os.cpu_count()
+    cores: int | None = None
+    simd: list[str] = []
+
+    if os_kind == "macos":
+        phys = _run(["sysctl", "-n", "hw.physicalcpu"])
+        if phys and phys.isdigit():
+            cores = int(phys)
+        mach = platform.machine().lower()
+        if mach in ("arm64", "aarch64"):
+            simd.append("NEON")
+            amx = _run(["sysctl", "-n", "hw.optional.amx_version"])
+            if amx and amx.isdigit() and int(amx) > 0:
+                simd.append("AMX")
+            sme = _run(["sysctl", "-n", "hw.optional.arm.FEAT_SME"])
+            if sme == "1":
+                simd.append("SME")
+        else:
+            feats = (_run(["sysctl", "-n", "machdep.cpu.features"]) or "").lower()
+            leaf7 = (_run(["sysctl", "-n", "machdep.cpu.leaf7_features"]) or "").lower()
+            all_f = f"{feats} {leaf7}"
+            if "avx512" in all_f:
+                simd.append("AVX-512")
+            if "avx2" in all_f:
+                simd.append("AVX2")
+    elif os_kind == "linux":
+        try:
+            with open("/proc/cpuinfo", encoding="utf-8") as fh:
+                text = fh.read()
+            phys_pairs: set[tuple[str, str]] = set()
+            cur_phys = "0"
+            flags_str = ""
+            for line in text.splitlines():
+                if line.startswith("physical id"):
+                    cur_phys = line.split(":", 1)[1].strip()
+                elif line.startswith("core id"):
+                    phys_pairs.add((cur_phys, line.split(":", 1)[1].strip()))
+                elif (line.startswith("flags") or line.startswith("Features")) and not flags_str:
+                    flags_str = line.split(":", 1)[1].lower()
+            if phys_pairs:
+                cores = len(phys_pairs)
+            flag_set = set(flags_str.split())
+            if flag_set & {"amx_bf16", "amx_int8", "amx_tile"}:
+                simd.append("AMX")
+            if "avx512f" in flag_set:
+                simd.append("AVX-512")
+            if "avx2" in flag_set:
+                simd.append("AVX2")
+            if flag_set & {"avx512_vnni", "avx_vnni"}:
+                simd.append("VNNI")
+            if flag_set & {"asimd", "neon"}:
+                simd.append("NEON")
+            if flag_set & {"sve", "sve2"}:
+                simd.append("SVE")
+            if "i8mm" in flag_set:
+                simd.append("I8MM")
+        except OSError:
+            pass
+
+    if cores is None and threads:
+        cores = threads
+    return cores, threads, simd
 
 
 def _detect_nvidia() -> tuple[list[GPUDevice], str | None]:
@@ -165,6 +237,7 @@ def detect_hardware() -> HardwareProfile:
     os_kind = _detect_os()
     ram_gb = _detect_ram_gb(os_kind)
     cpu = _detect_cpu(os_kind)
+    cpu_cores, cpu_threads, cpu_simd = _detect_cpu_topology(os_kind)
 
     gpus: list[GPUDevice] = []
     unified_memory = False
@@ -194,7 +267,9 @@ def detect_hardware() -> HardwareProfile:
         gpu_desc = " + ".join(f"{g.count}x {g.name}" for g in gpus)
         summary = f"{gpu_desc} ({total_vram:.0f} GB VRAM) + {ram_gb:.0f} GB RAM"
     else:
-        summary = f"CPU Only ({cpu}) + {ram_gb:.0f} GB RAM"
+        simd_tag = f" · {'/'.join(cpu_simd[:2])}" if cpu_simd else ""
+        cores_tag = f" {cpu_cores}c" if cpu_cores else ""
+        summary = f"CPU Only ({cpu}{cores_tag}{simd_tag}) + {ram_gb:.0f} GB RAM"
 
     return HardwareProfile(
         summary=summary,
@@ -203,6 +278,9 @@ def detect_hardware() -> HardwareProfile:
         total_vram_gb=total_vram,
         system_ram_gb=ram_gb,
         cpu=cpu,
+        cpu_cores=cpu_cores,
+        cpu_threads=cpu_threads,
+        cpu_simd=cpu_simd,
         os=os_kind,
         backend=backend,
         driver_version=driver,

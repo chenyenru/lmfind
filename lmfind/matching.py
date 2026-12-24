@@ -25,9 +25,11 @@ def _gpu_name_matches(query: str, preset: PresetRecord) -> bool:
     q = _normalize(query)
     if not q:
         return False
-    haystacks = [_normalize(preset.hardware.summary)] + [
-        _normalize(g.name) for g in preset.hardware.gpus
-    ]
+    haystacks = [
+        _normalize(preset.hardware.summary),
+        _normalize(preset.hardware.cpu),
+        _normalize(" ".join(preset.hardware.cpu_simd)),
+    ] + [_normalize(g.name) for g in preset.hardware.gpus]
     tokens = q.split()
     return any(all(tok in h for tok in tokens) for h in haystacks)
 
@@ -68,6 +70,21 @@ def _infer_query_platform(query: MatchRequest) -> dict[str, object]:
         vendor = "intel"
         inferred_unified = False if inferred_unified is None else inferred_unified
         gpu_count = gpu_count or 1
+    elif (
+        query.backend == "cpu"
+        or query.vram_gb == 0
+        or any(tok in q for tok in ("cpu only", "epyc", "xeon", "threadripper"))
+    ):
+        vendor = "cpu"
+        inferred_backend = inferred_backend or "cpu"
+        inferred_unified = False if inferred_unified is None else inferred_unified
+        gpu_count = 0
+
+    is_cpu_only = bool(
+        inferred_backend == "cpu"
+        or vendor == "cpu"
+        or (query.vram_gb is not None and query.vram_gb == 0)
+    )
 
     # Infer native FP8 support (Ampere 30xx lacks native FP8 tensor cores)
     lacks_native_fp8 = bool(
@@ -80,6 +97,7 @@ def _infer_query_platform(query: MatchRequest) -> dict[str, object]:
         "backend": inferred_backend,
         "unified_memory": inferred_unified,
         "gpu_count": gpu_count,
+        "is_cpu_only": is_cpu_only,
         "lacks_native_fp8": lacks_native_fp8,
     }
 
@@ -91,8 +109,16 @@ def is_platform_compatible(preset: PresetRecord, query: MatchRequest) -> tuple[b
     target_vendor = plat["vendor"]
     target_backend = plat["backend"]
     target_gpus = plat["gpu_count"]
+    target_cpu_only = bool(plat["is_cpu_only"])
     cfg = preset.config
     hw = preset.hardware
+
+    # 0. CPU-only target gates out GPU-only engines and GPU-resident presets
+    if target_cpu_only:
+        if cfg.engine in ("vllm", "mlx"):
+            return False, f"{cfg.engine} requires GPU acceleration (incompatible with CPU-only rig)"
+        if hw.backend != "cpu" and cfg.gpu_layers != 0 and preset.metrics.peak_vram_gb > 0:
+            return False, f"Requires {preset.metrics.peak_vram_gb:.1f} GB VRAM (CPU-only target)"
 
     # 1. MLX only runs on Apple Silicon macOS
     if cfg.engine == "mlx":
@@ -113,7 +139,7 @@ def is_platform_compatible(preset: PresetRecord, query: MatchRequest) -> tuple[b
             return False, f"Requires {cfg.tensor_parallel}x GPUs (tensor_parallel={cfg.tensor_parallel})"
 
     # 3. Multi-GPU tensor-split requires multiple GPUs
-    if cfg.tensor_split and target_gpus and int(target_gpus) < len(cfg.tensor_split.split(",")):
+    if cfg.tensor_split and target_gpus is not None and int(target_gpus) < len(cfg.tensor_split.split(",")):
         return False, f"Preset targets multi-GPU split ({cfg.tensor_split})"
 
     # 4. Native FP8 vLLM on pre-Ada NVIDIA GPUs (3090/3060)
@@ -158,70 +184,93 @@ def assess_fit(preset: PresetRecord, query: MatchRequest) -> FitAssessment:
 
     gpu_matched = bool(query.gpu_query and _gpu_name_matches(query.gpu_query, preset))
     is_hybrid = _is_hybrid_cpu_offload(preset)
+    is_cpu_preset = hw.backend == "cpu" or preset.config.gpu_layers == 0
     target_unified = plat["unified_memory"]
+    target_cpu_only = bool(plat["is_cpu_only"])
 
     vram_headroom: float | None = None
     status: FitStatus = "fits_vram"
     reasons: list[str] = []
 
-    # Check RAM-only constraint even when vram_gb is omitted
-    if query.ram_gb is not None:
-        req_ram = metrics.peak_vram_gb if target_unified else (metrics.peak_ram_gb or 0.0)
-        if req_ram > query.ram_gb * 1.02:
-            return FitAssessment(
-                status="insufficient",
-                score=5.0,
-                reason=f"Needs {req_ram:.1f} GB RAM (you have {query.ram_gb:.1f} GB)",
-                vram_headroom_gb=round(query.vram_gb - metrics.peak_vram_gb, 2)
-                if query.vram_gb is not None
-                else None,
-            )
-
-    if query.vram_gb is not None:
-        vram_headroom = round(query.vram_gb - metrics.peak_vram_gb, 2)
-        ram_ok = True
+    # CPU-only preset or CPU-only target: evaluate fit strictly against system RAM
+    if is_cpu_preset or target_cpu_only:
+        req_ram = metrics.peak_ram_gb or metrics.peak_vram_gb or round(preset.model.file_size_gb * 1.15, 1)
         if query.ram_gb is not None:
-            if target_unified:
-                # Single unified memory pool: total resident must fit inside system RAM
-                ram_ok = query.ram_gb >= metrics.peak_vram_gb * 1.05
-            elif is_hybrid and metrics.peak_ram_gb is not None:
-                ram_ok = query.ram_gb >= metrics.peak_ram_gb * 0.95
-
-        if vram_headroom < 0.0:
-            status = "insufficient"
-            reasons.append(
-                f"Needs {metrics.peak_vram_gb:.1f} GB VRAM (you have {query.vram_gb:.1f} GB)"
-            )
-        elif not ram_ok and query.ram_gb is not None:
-            need = metrics.peak_vram_gb if target_unified else (metrics.peak_ram_gb or 0.0)
-            status = "insufficient"
-            reasons.append(
-                f"Needs {need:.1f} GB memory (you have {query.ram_gb:.1f} GB RAM)"
-            )
-        elif gpu_matched and abs(hw.total_vram_gb - query.vram_gb) <= max(2.0, query.vram_gb * 0.12):
-            status = "exact_match"
-            reasons.append(f"Exact GPU & VRAM match ({vram_headroom:+.1f} GB headroom)")
-        elif is_hybrid:
-            status = "hybrid_offload"
-            reasons.append(
-                f"Hybrid GPU+RAM offload ({metrics.peak_vram_gb:.1f} GB VRAM + {metrics.peak_ram_gb or 0:.0f} GB RAM)"
-            )
-        elif vram_headroom < 1.5:
-            status = "tight"
-            reasons.append(f"Tight VRAM fit ({vram_headroom:+.1f} GB headroom)")
+            ram_headroom = round(query.ram_gb - req_ram, 2)
+            if ram_headroom < 0.0:
+                status = "insufficient"
+                reasons.append(f"Needs {req_ram:.1f} GB RAM (you have {query.ram_gb:.1f} GB)")
+            elif ram_headroom < 3.0:
+                status = "tight"
+                reasons.append(f"Tight system RAM fit ({ram_headroom:+.1f} GB headroom)")
+            elif gpu_matched:
+                status = "exact_match"
+                reasons.append(f"Exact CPU & RAM fit ({ram_headroom:+.1f} GB RAM headroom)")
+            else:
+                status = "fits_vram"
+                reasons.append(f"Fits in system RAM ({ram_headroom:+.1f} GB headroom)")
         else:
-            status = "fits_vram"
-            reasons.append(f"Fits in VRAM ({vram_headroom:+.1f} GB headroom)")
+            status = "exact_match" if gpu_matched else "fits_vram"
+            reasons.append(f"CPU-only · {req_ram:.1f} GB RAM on {hw.cpu}")
     else:
-        if gpu_matched:
-            status = "exact_match"
-            reasons.append("Matched GPU profile")
-        elif is_hybrid:
-            status = "hybrid_offload"
-            reasons.append("Uses GPU + system RAM offload")
+        # Check RAM-only constraint even when vram_gb is omitted
+        if query.ram_gb is not None:
+            req_ram = metrics.peak_vram_gb if target_unified else (metrics.peak_ram_gb or 0.0)
+            if req_ram > query.ram_gb * 1.02:
+                return FitAssessment(
+                    status="insufficient",
+                    score=5.0,
+                    reason=f"Needs {req_ram:.1f} GB RAM (you have {query.ram_gb:.1f} GB)",
+                    vram_headroom_gb=round(query.vram_gb - metrics.peak_vram_gb, 2)
+                    if query.vram_gb is not None
+                    else None,
+                )
+
+        if query.vram_gb is not None:
+            vram_headroom = round(query.vram_gb - metrics.peak_vram_gb, 2)
+            ram_ok = True
+            if query.ram_gb is not None:
+                if target_unified:
+                    # Single unified memory pool: total resident must fit inside system RAM
+                    ram_ok = query.ram_gb >= metrics.peak_vram_gb * 1.05
+                elif is_hybrid and metrics.peak_ram_gb is not None:
+                    ram_ok = query.ram_gb >= metrics.peak_ram_gb * 0.95
+
+            if vram_headroom < 0.0:
+                status = "insufficient"
+                reasons.append(
+                    f"Needs {metrics.peak_vram_gb:.1f} GB VRAM (you have {query.vram_gb:.1f} GB)"
+                )
+            elif not ram_ok and query.ram_gb is not None:
+                need = metrics.peak_vram_gb if target_unified else (metrics.peak_ram_gb or 0.0)
+                status = "insufficient"
+                reasons.append(
+                    f"Needs {need:.1f} GB memory (you have {query.ram_gb:.1f} GB RAM)"
+                )
+            elif gpu_matched and abs(hw.total_vram_gb - query.vram_gb) <= max(2.0, query.vram_gb * 0.12):
+                status = "exact_match"
+                reasons.append(f"Exact GPU & VRAM match ({vram_headroom:+.1f} GB headroom)")
+            elif is_hybrid:
+                status = "hybrid_offload"
+                reasons.append(
+                    f"Hybrid GPU+RAM offload ({metrics.peak_vram_gb:.1f} GB VRAM + {metrics.peak_ram_gb or 0:.0f} GB RAM)"
+                )
+            elif vram_headroom < 1.5:
+                status = "tight"
+                reasons.append(f"Tight VRAM fit ({vram_headroom:+.1f} GB headroom)")
+            else:
+                status = "fits_vram"
+                reasons.append(f"Fits in VRAM ({vram_headroom:+.1f} GB headroom)")
         else:
-            status = "fits_vram"
-            reasons.append(f"Peak {metrics.peak_vram_gb:.1f} GB VRAM on {hw.summary}")
+            if gpu_matched:
+                status = "exact_match"
+                reasons.append("Matched hardware profile")
+            elif is_hybrid:
+                status = "hybrid_offload"
+                reasons.append("Uses GPU + system RAM offload")
+            else:
+                status = "fits_vram"
+                reasons.append(f"Peak {metrics.peak_vram_gb:.1f} GB VRAM on {hw.summary}")
 
     # Compute composite score (0-100)
     score = 50.0

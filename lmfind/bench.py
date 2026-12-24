@@ -877,6 +877,20 @@ def benchmark_detected_config(
     env_state = capture_environment_state()
     cfg = detected.engine_config.model_copy(deep=True)
     model = detected.model.model_copy(deep=True)
+
+    # Explicit `-ngl 0` forces CPU-only execution even on hosts with a GPU
+    if cfg.engine == "llama.cpp" and cfg.gpu_layers == 0 and hw.backend != "cpu":
+        simd_tag = f" · {'/'.join(hw.cpu_simd[:2])}" if hw.cpu_simd else ""
+        cores_tag = f" {hw.cpu_cores}c" if hw.cpu_cores else ""
+        hw = hw.model_copy(
+            update={
+                "gpus": [],
+                "unified_memory": False,
+                "total_vram_gb": 0.0,
+                "backend": "cpu",
+                "summary": f"CPU Only ({hw.cpu}{cores_tag}{simd_tag}) + {hw.system_ram_gb:.0f} GB RAM",
+            }
+        )
     capture_method: CaptureMethodKind
 
     pp_std: float | None = None
@@ -1162,6 +1176,10 @@ def benchmark_detected_config(
         capture_method = "llama_bench"
         verification = "cli_verified"
 
+    if hw.backend == "cpu":
+        peak_ram = round(max(peak_ram or 0.0, peak_vram, model.file_size_gb), 2)
+        peak_vram = 0.0
+
     metrics = BenchmarkMetrics(
         pp_tps=pp_tps,
         tg_tps=tg_tps,
@@ -1210,7 +1228,7 @@ def benchmark_detected_config(
         raw_command=detected.raw_command,
     )
 
-    short_gpu = hw.gpus[0].name if hw.gpus else "CPU"
+    short_gpu = hw.gpus[0].name if hw.gpus else f"CPU ({hw.cpu})"
     title = f"{short_gpu} · {model.name} {model.quant} @ {cfg.ctx_size // 1024}k ctx"
     auto_note = (
         f"Auto-detected via {detected.config_source} ({capture_method}, {profile} profile, {trials} trials)."

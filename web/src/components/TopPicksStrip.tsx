@@ -89,8 +89,16 @@ export function TopPicksStrip({ bundle, rigSummary, onInspect }: Props) {
                   </span>
                 </div>
                 <div>
-                  <span className="pick-stat-val">{p.metrics.peak_vram_gb.toFixed(1)}G</span>
-                  <span className="pick-stat-lbl">peak mem</span>
+                  <span className="pick-stat-val">
+                    {(p.hardware.backend === "cpu"
+                      ? (p.metrics.peak_ram_gb ?? p.metrics.peak_vram_gb)
+                      : p.metrics.peak_vram_gb
+                    ).toFixed(1)}
+                    G
+                  </span>
+                  <span className="pick-stat-lbl">
+                    {p.hardware.backend === "cpu" ? "peak ram" : "peak mem"}
+                  </span>
                 </div>
               </div>
 

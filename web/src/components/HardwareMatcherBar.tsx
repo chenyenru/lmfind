@@ -27,6 +27,9 @@ const RIG_SHORTCUTS: RigShortcut[] = [
   { label: "M4 Max 128GB", gpu_query: "M4 Max", vram_gb: "108", ram_gb: "128", os: "macos", backend: "metal", unified_memory: "true" },
   { label: "M5 24GB", gpu_query: "M5", vram_gb: "18.7", ram_gb: "24", os: "macos", backend: "metal", unified_memory: "true" },
   { label: "Strix Halo 128GB", gpu_query: "Strix Halo", vram_gb: "112", ram_gb: "128", os: "linux", backend: "vulkan", unified_memory: "true" },
+  { label: "CPU Only 32GB", gpu_query: "", vram_gb: "0", ram_gb: "32", os: "", backend: "cpu", unified_memory: "false" },
+  { label: "CPU Only 64GB", gpu_query: "", vram_gb: "0", ram_gb: "64", os: "", backend: "cpu", unified_memory: "false" },
+  { label: "EPYC / 128GB CPU", gpu_query: "EPYC", vram_gb: "0", ram_gb: "128", os: "linux", backend: "cpu", unified_memory: "false" },
 ];
 
 interface BrowserRigGuess {
@@ -106,6 +109,7 @@ async function detectBrowserRig(): Promise<BrowserRigGuess> {
   const unified_memory: "" | "true" | "false" = isApple ? "true" : isNvidia || isAmd || isIntel ? "false" : "";
   const vram_gb = isApple ? "" : inferKnownVramGb(cleanGpu);
   const devMem = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+  const cpuThreads = navigator.hardwareConcurrency;
   const ram_gb = devMem && devMem >= 4 ? String(devMem) : "";
 
   const gpuQuery = isApple
@@ -115,6 +119,7 @@ async function detectBrowserRig(): Promise<BrowserRigGuess> {
       cleanGpu.match(/Arc\s+[AB]\d{3}/i)?.[0] ??
       cleanGpu.slice(0, 32);
 
+  const threadNote = cpuThreads ? ` · ${cpuThreads} CPU threads` : "";
   return {
     gpu_query: gpuQuery,
     vram_gb,
@@ -123,8 +128,8 @@ async function detectBrowserRig(): Promise<BrowserRigGuess> {
     backend,
     unified_memory,
     note: gpuQuery
-      ? `Detected ${gpuQuery} (${backend || os}) via browser — enter exact VRAM/RAM or run \`lmfind recommend\` locally for hardware-level detection.`
-      : "Browser hides exact GPU model — enter your VRAM/RAM or pick a rig preset above.",
+      ? `Detected ${gpuQuery} (${backend || os}${threadNote}) via browser — enter exact VRAM/RAM or run \`lmfind recommend\` locally for hardware-level detection.`
+      : `Browser hides exact GPU model (${os}${threadNote}) — enter your VRAM/RAM or pick a rig preset above.`,
   };
 }
 
@@ -249,10 +254,10 @@ export function HardwareMatcherBar({ filters, onChange, onReset }: Props) {
         </div>
 
         <div className="field">
-          <label htmlFor="f-gpu">GPU / Chip</label>
+          <label htmlFor="f-gpu">GPU / CPU / Chip</label>
           <input
             id="f-gpu"
-            placeholder="e.g. 3090, M4 Max, 7900"
+            placeholder="e.g. 3090, M5, EPYC, 7950X"
             value={filters.gpu_query}
             onChange={(e) => update("gpu_query", e.target.value)}
           />

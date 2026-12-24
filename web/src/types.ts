@@ -22,6 +22,9 @@ export interface HardwareProfile {
   total_vram_gb: number;
   system_ram_gb: number;
   cpu: string;
+  cpu_cores?: number | null;
+  cpu_threads?: number | null;
+  cpu_simd?: string[];
   os: "linux" | "macos" | "windows";
   backend: "cuda" | "metal" | "vulkan" | "rocm" | "sycl" | "cpu";
   driver_version?: string | null;

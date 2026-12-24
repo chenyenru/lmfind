@@ -251,8 +251,20 @@ export function PresetDetailDrawer({ item, onClose, onUpvoted }: Props) {
             )}
           </div>
           <div className="kpi-box">
-            <div className="kpi-label">Peak VRAM</div>
-            <div className="kpi-val">{preset.metrics.peak_vram_gb.toFixed(1)} GB</div>
+            <div className="kpi-label">
+              {preset.hardware.backend === "cpu"
+                ? "Peak RAM"
+                : preset.hardware.unified_memory
+                  ? "Peak Unified"
+                  : "Peak VRAM"}
+            </div>
+            <div className="kpi-val">
+              {(preset.hardware.backend === "cpu"
+                ? (preset.metrics.peak_ram_gb ?? preset.metrics.peak_vram_gb)
+                : preset.metrics.peak_vram_gb
+              ).toFixed(1)}{" "}
+              GB
+            </div>
             {preset.metrics.memory_source && (
               <div className="subline mono" style={{ marginTop: 2 }}>
                 {preset.metrics.memory_source}
@@ -638,7 +650,15 @@ export function PresetDetailDrawer({ item, onClose, onUpvoted }: Props) {
             </div>
             <div className="spec-row">
               <span>CPU</span>
-              <span className="mono">{preset.hardware.cpu}</span>
+              <span className="mono">
+                {preset.hardware.cpu}
+                {preset.hardware.cpu_cores
+                  ? ` (${preset.hardware.cpu_cores}c${preset.hardware.cpu_threads && preset.hardware.cpu_threads !== preset.hardware.cpu_cores ? `/${preset.hardware.cpu_threads}t` : ""})`
+                  : ""}
+                {preset.hardware.cpu_simd && preset.hardware.cpu_simd.length > 0
+                  ? ` · ${preset.hardware.cpu_simd.join("/")}`
+                  : ""}
+              </span>
             </div>
             <div className="spec-row">
               <span>Backend / OS</span>

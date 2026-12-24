@@ -85,3 +85,101 @@ def test_goal_ranking_prefers_fast_tg():
     scored.sort(key=lambda pair: sort_key_for_goal(pair[0], pair[1], "max_tg"), reverse=True)
     assert scored[0][1].status != "insufficient"
     assert scored[0][0].metrics.tg_tps >= 120.0
+
+
+def test_cpu_only_matching_hybrid_fingerprinting_and_ngl0():
+    from lmfind.attestation import compute_config_fingerprint
+    from lmfind.bench import benchmark_detected_config
+    from lmfind.config_detect import parse_command_line
+    from lmfind.hardware import detect_hardware
+    from lmfind.schemas import BenchmarkMetrics, EngineConfig, GPUDevice, HardwareProfile, ModelSpec, PresetRecord
+
+    # 1. Local hardware detection populates CPU topology
+    local_hw = detect_hardware()
+    assert local_hw.cpu_cores is not None and local_hw.cpu_cores >= 1
+    assert local_hw.cpu_threads is not None and local_hw.cpu_threads >= 1
+
+    # 2. CPU-only preset matching against RAM (must NOT be mislabeled TIGHT when vram=0)
+    cpu_preset = PresetRecord(
+        id="lmf-epyc-test",
+        slug="epyc-qwen3-30b-a3b",
+        title="CPU Only (EPYC 9654) · Qwen3-30B-A3B Q4_K_M @ 32k",
+        author="dureduck",
+        hardware=HardwareProfile(
+            summary="CPU Only (AMD EPYC 9654 96c · AVX-512) + 256 GB RAM",
+            gpus=[],
+            unified_memory=False,
+            total_vram_gb=0.0,
+            system_ram_gb=256.0,
+            cpu="AMD EPYC 9654",
+            cpu_cores=96,
+            cpu_threads=192,
+            cpu_simd=["AVX-512", "AVX2"],
+            os="linux",
+            backend="cpu",
+        ),
+        model=ModelSpec(
+            name="Qwen3-30B-A3B",
+            hf_repo="unsloth/Qwen3-30B-A3B-GGUF",
+            params_b=30.5,
+            active_params_b=3.3,
+            architecture="moe",
+            quant="Q4_K_M",
+            file_size_gb=18.5,
+        ),
+        config=EngineConfig(engine="llama.cpp", engine_version="b5690", ctx_size=32768, gpu_layers=0, threads=64),
+        metrics=BenchmarkMetrics(pp_tps=260.0, tg_tps=38.5, peak_vram_gb=0.0, peak_ram_gb=22.4),
+    )
+
+    cpu_64g = MatchRequest(vram_gb=0, ram_gb=64, backend="cpu")
+    fit_cpu = assess_fit(cpu_preset, cpu_64g)
+    assert fit_cpu.status == "fits_vram"
+    assert "system RAM" in fit_cpu.reason
+
+    # Exact CPU search matches EPYC and SIMD
+    epyc_req = MatchRequest(gpu_query="EPYC", vram_gb=0, ram_gb=128, backend="cpu")
+    assert assess_fit(cpu_preset, epyc_req).status == "exact_match"
+
+    # Insufficient RAM marks CPU preset OOM
+    small_ram = MatchRequest(vram_gb=0, ram_gb=16, backend="cpu")
+    assert assess_fit(cpu_preset, small_ram).status == "insufficient"
+
+    # CPU-only target gates out GPU-resident CUDA/vLLM/MLX presets
+    rtx3090 = next(p for p in SEED_PRESETS if p.id == "lmf-3090q30")
+    assert assess_fit(rtx3090, cpu_64g).status == "insufficient"
+
+    # 3. Hybrid offload (-ot) separates different CPUs in config_fingerprint, while pure-GPU merges them
+    hw_ryzen = HardwareProfile(
+        summary="1x RTX 3090 (24 GB VRAM) + 128 GB DDR5",
+        gpus=[GPUDevice(name="NVIDIA GeForce RTX 3090", vendor="nvidia", vram_gb=24, count=1)],
+        total_vram_gb=24,
+        system_ram_gb=128,
+        cpu="AMD Ryzen 5 5600X",
+        os="linux",
+        backend="cuda",
+    )
+    hw_epyc = hw_ryzen.model_copy(update={"cpu": "AMD EPYC 9654"})
+    pure_gpu_cfg = EngineConfig(engine="llama.cpp", engine_version="b5690", ctx_size=32768, gpu_layers=99)
+    hybrid_cfg = EngineConfig(
+        engine="llama.cpp",
+        engine_version="b5690",
+        ctx_size=32768,
+        gpu_layers=99,
+        override_tensors=[".ffn_.*_exps.=CPU"],
+    )
+    assert compute_config_fingerprint(hw_ryzen, cpu_preset.model, pure_gpu_cfg) == compute_config_fingerprint(
+        hw_epyc, cpu_preset.model, pure_gpu_cfg
+    )
+    assert compute_config_fingerprint(hw_ryzen, cpu_preset.model, hybrid_cfg) != compute_config_fingerprint(
+        hw_epyc, cpu_preset.model, hybrid_cfg
+    )
+
+    # 4. Explicit `-ngl 0` forces CPU-only backend & peak_ram_gb reporting even on GPU hosts
+    detected_ngl0 = parse_command_line(
+        "llama-server -hf unsloth/Qwen3-8B-GGUF:Q4_K_M -c 8192 -ngl 0 -t 8"
+    )
+    payload_ngl0 = benchmark_detected_config(detected_ngl0, dry_run=True)
+    assert payload_ngl0.hardware.backend == "cpu"
+    assert payload_ngl0.hardware.gpus == []
+    assert payload_ngl0.metrics.peak_vram_gb == 0.0
+    assert (payload_ngl0.metrics.peak_ram_gb or 0.0) > 0.0

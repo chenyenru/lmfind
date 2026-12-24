@@ -48,15 +48,19 @@ def compute_config_fingerprint(
     Used to aggregate multiple user confirmations into one canonical recommendation instead of
     spamming duplicate rows for identical setups.
     """
+    is_cpu_only = hw.backend == "cpu" or not hw.gpus or config.gpu_layers == 0
+    is_hybrid_cpu = bool(config.override_tensors) or (
+        config.gpu_layers is not None and 0 < config.gpu_layers < 90
+    )
     primary_gpu = (
-        f"{hw.gpus[0].count}x {hw.gpus[0].name.lower().strip()}"
-        if hw.gpus
-        else f"cpu:{hw.cpu.lower().strip()}"
+        f"cpu:{hw.cpu.lower().strip()}"
+        if is_cpu_only
+        else f"{hw.gpus[0].count}x {hw.gpus[0].name.lower().strip()}"
     )
     key_obj = {
         "gpu": primary_gpu,
-        "vram_bucket": round(hw.total_vram_gb),
-        "backend": hw.backend,
+        "vram_bucket": 0 if is_cpu_only else round(hw.total_vram_gb),
+        "backend": "cpu" if is_cpu_only else hw.backend,
         "model": model.name.lower().strip(),
         "quant": model.quant.lower().strip(),
         "engine": config.engine,
@@ -69,6 +73,10 @@ def compute_config_fingerprint(
         "tensor_parallel": config.tensor_parallel or 1,
         "override_tensors": sorted(config.override_tensors),
     }
+    if is_hybrid_cpu:
+        # On hybrid GPU+CPU MoE offload, CPU & RAM bandwidth directly determine decode speed
+        key_obj["cpu"] = hw.cpu.lower().strip()
+        key_obj["ram_bucket"] = round(hw.system_ram_gb / 16) * 16
     return hashlib.sha256(_canonical_json(key_obj)).hexdigest()[:16]
 
 

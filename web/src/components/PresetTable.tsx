@@ -281,10 +281,21 @@ export function PresetTable({
                       <span className="mono">{preset.hardware.backend.toUpperCase()}</span>
                       <span>·</span>
                       <span>{preset.hardware.os}</span>
-                      {preset.hardware.unified_memory && (
+                      {preset.hardware.unified_memory ? (
                         <>
                           <span>·</span>
                           <span>unified</span>
+                        </>
+                      ) : preset.hardware.cpu && preset.hardware.backend !== "cpu" ? (
+                        <>
+                          <span>·</span>
+                          <span>{preset.hardware.cpu}</span>
+                        </>
+                      ) : null}
+                      {preset.hardware.cpu_simd && preset.hardware.cpu_simd.length > 0 && (
+                        <>
+                          <span>·</span>
+                          <span className="mono">{preset.hardware.cpu_simd.slice(0, 2).join("/")}</span>
                         </>
                       )}
                     </div>
@@ -360,14 +371,26 @@ export function PresetTable({
                 </td>
 
                 <td className="num mono">
-                  <div>{preset.metrics.peak_vram_gb.toFixed(1)} GB</div>
-                  {preset.metrics.peak_ram_gb &&
-                    !preset.hardware.unified_memory &&
-                    preset.metrics.peak_ram_gb > 5 && (
+                  {preset.hardware.backend === "cpu" ||
+                  (preset.metrics.peak_vram_gb === 0 && (preset.metrics.peak_ram_gb ?? 0) > 0) ? (
+                    <>
+                      <div>{(preset.metrics.peak_ram_gb ?? preset.model.file_size_gb).toFixed(1)} GB</div>
                       <div className="subline" style={{ justifyContent: "flex-end" }}>
-                        +{preset.metrics.peak_ram_gb.toFixed(0)}G RAM
+                        CPU RAM
                       </div>
-                    )}
+                    </>
+                  ) : (
+                    <>
+                      <div>{preset.metrics.peak_vram_gb.toFixed(1)} GB</div>
+                      {preset.metrics.peak_ram_gb &&
+                        !preset.hardware.unified_memory &&
+                        preset.metrics.peak_ram_gb > 5 && (
+                          <div className="subline" style={{ justifyContent: "flex-end" }}>
+                            +{preset.metrics.peak_ram_gb.toFixed(0)}G RAM
+                          </div>
+                        )}
+                    </>
+                  )}
                 </td>
 
                 <td>
