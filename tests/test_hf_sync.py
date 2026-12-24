@@ -59,6 +59,18 @@ def test_hf_syncer_pull_and_schedule_push_via_api(tmp_path: Path, monkeypatch):
     syncer = FakeSyncer(repo_id="alice/lmfind-data", token="hf_test_token", debounce_s=0.0)
     monkeypatch.setenv("LMFIND_HOSTED", "1")
     monkeypatch.setenv("LMFIND_VERIFY_HF_REMOTE", "0")
+    clear_hf_repo_cache()
+
+    def fake_whoami(url: str, headers: dict | None = None, **kwargs):
+        resp = MagicMock(spec=httpx.Response)
+        if (headers or {}).get("Authorization") == "Bearer hf_voter_token":
+            resp.status_code = 200
+            resp.json.return_value = {"name": "alice"}
+        else:
+            resp.status_code = 401
+        return resp
+
+    monkeypatch.setattr(httpx, "get", fake_whoami)
 
     app = create_app(db_path=tmp_path / "space.db", seed=True, hf_syncer=syncer)
     client = TestClient(app)
@@ -73,9 +85,16 @@ def test_hf_syncer_pull_and_schedule_push_via_api(tmp_path: Path, monkeypatch):
     hw_res = client.get("/api/local-hardware")
     assert hw_res.status_code == 400
 
-    # Upvote triggers background sync to HF dataset
-    up = client.post("/api/presets/lmf-3090q30/upvote")
+    # Unauthenticated upvote must be rejected with 401 in hosted mode
+    assert client.post("/api/presets/lmf-3090q30/upvote").status_code == 401
+
+    # Authenticated HF upvote succeeds and triggers background sync to HF dataset
+    up = client.post(
+        "/api/presets/lmf-3090q30/upvote",
+        headers={"Authorization": "Bearer hf_voter_token"},
+    )
     assert up.status_code == 200
+    assert "alice" in up.json()["upvoted_by"]
     # Wait briefly for zero-debounce background thread
     import time
 
@@ -247,3 +266,59 @@ def test_required_hf_user_auth_stamps_verified_username(tmp_path: Path, monkeypa
     assert created["author_verified"] is True
     assert created["observations"][-1]["author"] == "dureduck"
     assert created["observations"][-1]["author_verified"] is True
+    assert created["upvoted_by"] == ["dureduck"]
+    assert created["upvotes"] == 1
+
+
+def test_upvote_limited_to_once_per_hf_user(tmp_path: Path, monkeypatch):
+    clear_hf_repo_cache()
+
+    def fake_get(url: str, headers: dict | None = None, **kwargs):
+        resp = MagicMock(spec=httpx.Response)
+        auth = (headers or {}).get("Authorization", "")
+        if auth == "Bearer hf_alice":
+            resp.status_code = 200
+            resp.json.return_value = {"name": "alice"}
+        elif auth == "Bearer hf_bob":
+            resp.status_code = 200
+            resp.json.return_value = {"name": "bob"}
+        else:
+            resp.status_code = 401
+        return resp
+
+    monkeypatch.setattr(httpx, "get", fake_get)
+    monkeypatch.setenv("LMFIND_REQUIRE_HF_AUTH", "1")
+    monkeypatch.delenv("LMFIND_HOSTED", raising=False)
+    monkeypatch.delenv("SPACE_ID", raising=False)
+
+    app = create_app(db_path=tmp_path / "votes.db", seed=True, hf_syncer=HFDatasetSyncer())
+    client = TestClient(app)
+
+    base_upvotes = client.get("/api/presets/lmf-3090q30").json()["upvotes"]
+
+    # /api/me resolves Bearer HF user
+    me = client.get("/api/me", headers={"Authorization": "Bearer hf_alice"}).json()
+    assert me["authenticated"] is True
+    assert me["username"] == "alice"
+
+    # Unauthenticated upvote is rejected
+    assert client.post("/api/presets/lmf-3090q30/upvote").status_code == 401
+
+    # Alice upvotes once -> +1
+    r1 = client.post("/api/presets/lmf-3090q30/upvote", headers={"Authorization": "Bearer hf_alice"})
+    assert r1.status_code == 200
+    assert r1.json()["upvotes"] == base_upvotes + 1
+    assert "alice" in r1.json()["upvoted_by"]
+
+    # Alice clicks again -> toggles off (-1), never double-counts
+    r2 = client.post("/api/presets/lmf-3090q30/upvote", headers={"Authorization": "Bearer hf_alice"})
+    assert r2.status_code == 200
+    assert r2.json()["upvotes"] == base_upvotes
+    assert "alice" not in r2.json()["upvoted_by"]
+
+    # Alice votes again + Bob votes once -> +2 distinct HF users
+    r3 = client.post("/api/presets/lmf-3090q30/upvote", headers={"Authorization": "Bearer hf_alice"})
+    r4 = client.post("/api/presets/lmf-3090q30/upvote", headers={"Authorization": "Bearer hf_bob"})
+    assert r3.status_code == 200 and r4.status_code == 200
+    assert r4.json()["upvotes"] == base_upvotes + 2
+    assert set(r4.json()["upvoted_by"]) >= {"alice", "bob"}

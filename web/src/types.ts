@@ -192,6 +192,7 @@ export interface PresetRecord {
   author_verified?: boolean;
   verification: "cli_verified" | "community";
   upvotes: number;
+  upvoted_by?: string[];
   hardware: HardwareProfile;
   model: ModelSpec;
   config: EngineConfig;
@@ -242,6 +243,16 @@ export interface RegistryStats {
   unique_models: number;
   unique_gpus: number;
   engines: Record<string, number>;
+}
+
+export interface AuthUser {
+  authenticated: boolean;
+  username: string | null;
+  avatar_url?: string | null;
+  oauth_enabled: boolean;
+  hf_auth_required: boolean;
+  login_url: string;
+  logout_url: string;
 }
 
 export interface FilterState {

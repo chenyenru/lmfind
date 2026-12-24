@@ -489,6 +489,7 @@ class PresetStore:
                 tg_samples=[payload.metrics.tg_tps],
                 vram_samples=[payload.metrics.peak_vram_gb],
                 upvotes=1,
+                upvoted_by=[payload.author] if payload.author_verified else [],
                 created_at=now,
                 updated_at=now,
                 **payload.model_dump(),
@@ -546,13 +547,31 @@ class PresetStore:
             return None
         return self._hydrate(PresetRecord.model_validate_json(row["payload_json"]))
 
-    def upvote(self, id_or_slug: str) -> PresetRecord | None:
-        record = self.get(id_or_slug)
-        if not record:
-            return None
-        record.upvotes += 1
-        record.updated_at = datetime.now(timezone.utc)
+    def upvote(self, id_or_slug: str, voter: str | None = None) -> PresetRecord | None:
+        """Toggle a single thumbs-up per verified HF username (or increment in unauthenticated local mode)."""
         with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute(
+                "SELECT payload_json FROM presets WHERE id = ? OR slug = ?",
+                (id_or_slug, id_or_slug),
+            ).fetchone()
+            if not row:
+                return None
+            record = self._hydrate(PresetRecord.model_validate_json(row["payload_json"]))
+            if voter:
+                voter_clean = voter.strip()
+                existing_lower = {u.lower(): u for u in record.upvoted_by}
+                if voter_clean.lower() in existing_lower:
+                    # Toggle off: remove previous vote (strictly at most 1 thumbs-up per HF user)
+                    orig = existing_lower[voter_clean.lower()]
+                    record.upvoted_by = [u for u in record.upvoted_by if u != orig]
+                    record.upvotes = max(len(record.upvoted_by), record.upvotes - 1)
+                else:
+                    record.upvoted_by.append(voter_clean)
+                    record.upvotes = max(len(record.upvoted_by), record.upvotes + 1)
+            else:
+                record.upvotes += 1
+            record.updated_at = datetime.now(timezone.utc)
             conn.execute(
                 "UPDATE presets SET upvotes = ?, updated_at = ?, payload_json = ? WHERE id = ?",
                 (

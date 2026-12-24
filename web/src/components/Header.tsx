@@ -1,12 +1,13 @@
-import { Terminal } from "lucide-react";
-import type { RegistryStats } from "../types";
+import { LogIn, LogOut, Terminal } from "lucide-react";
+import type { AuthUser, RegistryStats } from "../types";
 
 interface Props {
   stats: RegistryStats | null;
+  authUser: AuthUser | null;
   onOpenSubmit: () => void;
 }
 
-export function Header({ stats, onOpenSubmit }: Props) {
+export function Header({ stats, authUser, onOpenSubmit }: Props) {
   return (
     <header className="topbar">
       <div className="brand">
@@ -38,6 +39,25 @@ export function Header({ stats, onOpenSubmit }: Props) {
             </span>
           </div>
         )}
+        {authUser?.oauth_enabled &&
+          (authUser.authenticated && authUser.username ? (
+            <div className="hf-user-pill">
+              <span className="mono">@{authUser.username}</span>
+              <a
+                className="btn btn-sm"
+                href={authUser.logout_url}
+                title="Sign out of Hugging Face"
+                style={{ padding: "3px 7px" }}
+              >
+                <LogOut size={12} />
+              </a>
+            </div>
+          ) : (
+            <a className="btn btn-sm" href={authUser.login_url} title="Sign in with Hugging Face to upvote">
+              <LogIn size={13} />
+              Sign in with HF
+            </a>
+          ))}
         <button className="btn btn-primary" onClick={onOpenSubmit}>
           <Terminal size={15} />
           Submit via CLI

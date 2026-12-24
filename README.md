@@ -6,6 +6,10 @@ colorTo: gray
 sdk: docker
 app_port: 7860
 suggested_hardware: cpu-basic
+hf_oauth: true
+hf_oauth_scopes:
+  - openid
+  - profile
 short_description: Local LLM hardware benchmarks & verified tuning presets
 ---
 

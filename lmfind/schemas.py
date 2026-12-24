@@ -254,6 +254,7 @@ class PresetRecord(PresetCreate):
     tg_samples: list[float] = Field(default_factory=list)
     vram_samples: list[float] = Field(default_factory=list)
     upvotes: int = 0
+    upvoted_by: list[str] = Field(default_factory=list)
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 

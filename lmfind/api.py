@@ -61,6 +61,21 @@ def _extract_bearer_token(request: Request) -> str | None:
     return alt or None
 
 
+def _resolve_oauth_user(request: Request) -> tuple[str | None, str | None]:
+    """Extract (username, avatar_url) from Hugging Face Space OAuth session cookie if active."""
+    try:
+        if "session" not in request.scope:
+            return None, None
+        from huggingface_hub import parse_huggingface_oauth
+
+        info = parse_huggingface_oauth(request)
+        if info and info.user_info and info.user_info.preferred_username:
+            return info.user_info.preferred_username, info.user_info.picture
+    except Exception:
+        return None, None
+    return None, None
+
+
 def create_app(
     db_path: Path | str | None = None,
     seed: bool | None = None,
@@ -88,6 +103,17 @@ def create_app(
     app.state.store = store
     app.state.hf_syncer = syncer
 
+    oauth_enabled = False
+    if is_hosted_mode():
+        try:
+            from huggingface_hub import attach_huggingface_oauth
+
+            attach_huggingface_oauth(app)
+            oauth_enabled = True
+        except Exception:
+            oauth_enabled = False
+    app.state.oauth_enabled = oauth_enabled
+
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"],
@@ -106,6 +132,26 @@ def create_app(
             "hf_sync_enabled": syncer.enabled,
             "hf_dataset_repo": syncer.repo_id,
             "hf_auth_required": should_require_hf_auth(),
+            "hf_oauth_enabled": oauth_enabled,
+        }
+
+    @app.get("/api/me")
+    def current_user(request: Request) -> dict[str, object]:
+        username, avatar = _resolve_oauth_user(request)
+        if not username:
+            bearer = _extract_bearer_token(request)
+            if bearer:
+                ok, who = verify_hf_user_token(bearer)
+                if ok:
+                    username = who
+        return {
+            "authenticated": bool(username),
+            "username": username,
+            "avatar_url": avatar,
+            "oauth_enabled": oauth_enabled,
+            "hf_auth_required": should_require_hf_auth(),
+            "login_url": "/oauth/huggingface/login",
+            "logout_url": "/oauth/huggingface/logout",
         }
 
     @app.get("/api/stats", response_model=RegistryStats)
@@ -279,7 +325,23 @@ def create_app(
     def upvote_preset(id_or_slug: str, request: Request) -> PresetRecord:
         if is_hosted_mode() and not upvote_limiter.allow(_client_ip(request)):
             raise HTTPException(status_code=429, detail="Too many upvote requests.")
-        record = store.upvote(id_or_slug)
+
+        voter, _ = _resolve_oauth_user(request)
+        if not voter:
+            bearer = _extract_bearer_token(request)
+            if bearer:
+                auth_ok, username_or_err = verify_hf_user_token(bearer)
+                if not auth_ok:
+                    raise HTTPException(status_code=401, detail=username_or_err)
+                voter = username_or_err
+
+        if should_require_hf_auth() and not voter:
+            raise HTTPException(
+                status_code=401,
+                detail="Sign in with Hugging Face to upvote setups (limited to 1 thumbs-up per Hugging Face user).",
+            )
+
+        record = store.upvote(id_or_slug, voter=voter)
         if not record:
             raise HTTPException(status_code=404, detail=f"Preset '{id_or_slug}' not found")
         syncer.schedule_push(store, reason=f"upvote {record.id}")

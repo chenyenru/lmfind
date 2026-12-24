@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
-import { Check, CheckCircle2, Copy, Download, ExternalLink, Terminal, ThumbsUp, X } from "lucide-react";
+import { Check, CheckCircle2, Copy, Download, ExternalLink, LogIn, Terminal, ThumbsUp, X } from "lucide-react";
 import { fetchPresetExport, upvotePreset } from "../api";
-import type { ContextPoint, MatchedPreset, PresetExportBundle, PresetRecord } from "../types";
+import type { AuthUser, ContextPoint, MatchedPreset, PresetExportBundle, PresetRecord } from "../types";
 import { extractBuildLabel, SubmissionDatapointsChart } from "./SubmissionDatapointsChart";
 
 interface Props {
   item: MatchedPreset | null;
+  authUser: AuthUser | null;
   onClose: () => void;
   onUpvoted: (updated: PresetRecord) => void;
 }
@@ -86,11 +87,12 @@ function ContextCurveChart({ points }: { points: ContextPoint[] }) {
   );
 }
 
-export function PresetDetailDrawer({ item, onClose, onUpvoted }: Props) {
+export function PresetDetailDrawer({ item, authUser, onClose, onUpvoted }: Props) {
   const [bundle, setBundle] = useState<PresetExportBundle | null>(null);
   const [activeFmt, setActiveFmt] = useState<string>("");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [voting, setVoting] = useState(false);
+  const [voteNotice, setVoteNotice] = useState<string | null>(null);
   const [pinnedObsIdx, setPinnedObsIdx] = useState<number | null>(null);
   const [hoveredObsIdx, setHoveredObsIdx] = useState<number | null>(null);
   const [activeBuildLabel, setActiveBuildLabel] = useState<string | null>(null);
@@ -102,6 +104,7 @@ export function PresetDetailDrawer({ item, onClose, onUpvoted }: Props) {
     setPinnedObsIdx(null);
     setHoveredObsIdx(null);
     setActiveBuildLabel(null);
+    setVoteNotice(null);
     fetchPresetExport(item.preset.id)
       .then((res) => {
         setBundle(res);
@@ -139,12 +142,29 @@ export function PresetDetailDrawer({ item, onClose, onUpvoted }: Props) {
     URL.revokeObjectURL(url);
   };
 
+  const hasUpvoted = Boolean(
+    authUser?.username &&
+      preset.upvoted_by?.some((u) => u.toLowerCase() === authUser.username?.toLowerCase())
+  );
+
   const handleUpvote = async () => {
     if (voting) return;
+    setVoteNotice(null);
+    if (authUser?.hf_auth_required && !authUser.authenticated) {
+      setVoteNotice("Sign in with Hugging Face to upvote (limited to 1 thumbs-up per HF user).");
+      return;
+    }
     setVoting(true);
     try {
       const updated = await upvotePreset(preset.id);
       onUpvoted(updated);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Failed to upvote";
+      if (msg.includes("401")) {
+        setVoteNotice("Sign in with Hugging Face to upvote (limited to 1 thumbs-up per HF user).");
+      } else {
+        setVoteNotice(msg);
+      }
     } finally {
       setVoting(false);
     }
@@ -215,8 +235,19 @@ export function PresetDetailDrawer({ item, onClose, onUpvoted }: Props) {
           </div>
 
           <div style={{ display: "flex", gap: 8 }}>
-            <button className="btn btn-sm" onClick={handleUpvote} disabled={voting}>
-              <ThumbsUp size={13} />
+            <button
+              className={`btn btn-sm ${hasUpvoted ? "btn-upvoted" : ""}`}
+              onClick={handleUpvote}
+              disabled={voting}
+              title={
+                hasUpvoted
+                  ? `Upvoted as @${authUser?.username} · click to remove (1 per HF user)`
+                  : authUser?.hf_auth_required && !authUser.authenticated
+                    ? "Sign in with Hugging Face to upvote (1 per HF user)"
+                    : "Upvote this setup (1 per HF user)"
+              }
+            >
+              <ThumbsUp size={13} fill={hasUpvoted ? "currentColor" : "none"} />
               {preset.upvotes}
             </button>
             <button className="btn btn-sm" onClick={onClose} aria-label="Close drawer">
@@ -224,6 +255,18 @@ export function PresetDetailDrawer({ item, onClose, onUpvoted }: Props) {
             </button>
           </div>
         </div>
+
+        {voteNotice && (
+          <div className="vote-notice">
+            <span>{voteNotice}</span>
+            {authUser?.oauth_enabled && !authUser.authenticated && (
+              <a className="btn btn-primary btn-sm" href={authUser.login_url}>
+                <LogIn size={12} />
+                Sign in with HF
+              </a>
+            )}
+          </div>
+        )}
 
         <div className="kpi-grid">
           <div className="kpi-box">

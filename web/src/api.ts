@@ -1,4 +1,5 @@
 import type {
+  AuthUser,
   FilterState,
   HardwareProfile,
   MatchedPreset,
@@ -11,12 +12,16 @@ import type {
 const BASE = "/api";
 
 async function jsonFetch<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
+  const res = await fetch(url, { credentials: "include", ...init });
   if (!res.ok) {
     const body = await res.text();
     throw new Error(`HTTP ${res.status}: ${body}`);
   }
   return (await res.json()) as T;
+}
+
+export function fetchCurrentUser(): Promise<AuthUser> {
+  return jsonFetch<AuthUser>(`${BASE}/me`);
 }
 
 export function fetchStats(): Promise<RegistryStats> {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Check, Copy, Terminal } from "lucide-react";
-import { fetchPresets, fetchRecommendations, fetchStats } from "./api";
+import { fetchCurrentUser, fetchPresets, fetchRecommendations, fetchStats } from "./api";
 import { HardwareMatcherBar } from "./components/HardwareMatcherBar";
 import { Header } from "./components/Header";
 import { PresetDetailDrawer } from "./components/PresetDetailDrawer";
@@ -8,6 +8,7 @@ import { PresetTable } from "./components/PresetTable";
 import { SubmitPresetModal } from "./components/SubmitPresetModal";
 import { TopPicksStrip } from "./components/TopPicksStrip";
 import type {
+  AuthUser,
   FilterState,
   MatchedPreset,
   PresetRecord,
@@ -33,6 +34,7 @@ const DEFAULT_FILTERS: FilterState = {
 export default function App() {
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
   const [stats, setStats] = useState<RegistryStats | null>(null);
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [items, setItems] = useState<MatchedPreset[]>([]);
   const [recs, setRecs] = useState<RecommendationBundle | null>(null);
   const [loading, setLoading] = useState(true);
@@ -78,6 +80,12 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    fetchCurrentUser()
+      .then(setAuthUser)
+      .catch(() => setAuthUser(null));
+  }, []);
+
+  useEffect(() => {
     const timer = window.setTimeout(() => {
       void loadData(filters);
     }, 120);
@@ -108,7 +116,7 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <Header stats={stats} onOpenSubmit={() => setSubmitOpen(true)} />
+      <Header stats={stats} authUser={authUser} onOpenSubmit={() => setSubmitOpen(true)} />
 
       <HardwareMatcherBar
         filters={filters}
@@ -233,6 +241,7 @@ export default function App() {
 
       <PresetDetailDrawer
         item={selected}
+        authUser={authUser}
         onClose={() => setSelected(null)}
         onUpvoted={handleUpvoted}
       />
