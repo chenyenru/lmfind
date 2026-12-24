@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+
+# SQLite local database
+*.db
+*.db-shm
+*.db-wal
+data/
+
+# Node / Web
+web/node_modules/
+web/dist/
+*.tsbuildinfo
+.DS_Store
+
+# Environment & secrets
+.env
+.env.*
