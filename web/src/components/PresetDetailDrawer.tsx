@@ -130,9 +130,11 @@ export function PresetDetailDrawer({ item, authUser, onClose, onUpvoted }: Props
     const ext =
       activeFmt === "preset.ini"
         ? "ini"
-        : activeFmt === "Modelfile"
-          ? "Modelfile"
-          : "sh";
+        : activeFmt === "config.yaml"
+          ? "yaml"
+          : activeFmt === "Modelfile"
+            ? "Modelfile"
+            : "sh";
     const blob = new Blob([exportCode], { type: "text/plain;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");

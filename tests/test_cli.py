@@ -153,6 +153,23 @@ def test_cli_detect_pull_and_auto_bench_flows(tmp_path: Path, monkeypatch):
     assert hf_data["model"]["hf_repo"] == "unsloth/Qwen3-8B-GGUF"
     assert "coding" in hf_data["tags"]
     assert "custom" in hf_data["tags"]
+
+    # 5) Auto-detect directly from a vLLM config.yaml preset file
+    vllm_yaml = tmp_path / "vllm-preset.yaml"
+    vllm_yaml.write_text(
+        "model: Qwen/Qwen3-14B-FP8\nmax-model-len: 32768\nkv-cache-dtype: fp8\nenable-prefix-caching: true\n",
+        encoding="utf-8",
+    )
+    out_from_yaml = tmp_path / "bench_yaml.json"
+    res_yaml = runner.invoke(
+        app,
+        ["bench", "--preset", str(vllm_yaml), "--dry-run", "--no-submit", "--out", str(out_from_yaml)],
+    )
+    assert res_yaml.exit_code == 0, res_yaml.stdout
+    yaml_data = json.loads(out_from_yaml.read_text(encoding="utf-8"))
+    assert yaml_data["config"]["engine"] == "vllm"
+    assert yaml_data["model"]["hf_repo"] == "Qwen/Qwen3-14B-FP8"
+    assert yaml_data["attestation"]["config_source"] == "yaml_file"
     assert ini_data["config"]["ctx_size"] == 32768
 
     # 4) Unreachable --url fails cleanly without printing fake Unknown-Model

@@ -85,7 +85,7 @@ export function SubmitPresetModal({
   } else {
     command = `${cliPrefix} bench --preset ${iniPath.trim()}${hfFlag}${profileFlag}${dryFlag}${apiFlag}`;
     description =
-      "Reads flags and model reference from your llama-server .ini config file, benchmarks locally, and uploads the attested result (requires a public Hugging Face repo).";
+      "Reads flags and model reference from your llama.cpp `.ini` or vLLM `config.yaml` preset file, benchmarks locally, and uploads the attested result (requires a public Hugging Face repo).";
   }
 
   const copyCommand = async () => {
@@ -145,7 +145,7 @@ export function SubmitPresetModal({
             className={`pill ${mode === "ini" ? "active" : ""}`}
             onClick={() => setMode("ini")}
           >
-            4. Preset .ini File
+            4. Preset (.ini / .yaml)
           </button>
         </div>
 
@@ -177,9 +177,10 @@ export function SubmitPresetModal({
 
         {mode === "ini" && (
           <div className="field" style={{ marginBottom: 12 }}>
-            <label>Path to your llama-server .ini file</label>
+            <label>Path to your llama.cpp .ini or vLLM .yaml file</label>
             <input
               className="mono"
+              placeholder="./my-rig.ini or ./vllm-config.yaml"
               value={iniPath}
               onChange={(e) => setIniPath(e.target.value)}
             />

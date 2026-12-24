@@ -34,12 +34,32 @@ def test_llama_cpp_export_formats_and_flags():
     assert "PARAMETER num_ctx 32768" in modelfile
 
 
-def test_vllm_and_mlx_exports():
+def test_vllm_and_mlx_exports(tmp_path):
+    from lmfind.config_detect import parse_preset_file
+
     vllm_preset = _by_id("lmf-5090vllm")
     vllm_bundle = build_export_bundle(vllm_preset)
     assert vllm_bundle.primary_format == "vllm serve"
+    assert set(vllm_bundle.formats.keys()) == {"vllm serve", "config.yaml"}
     assert "--kv-cache-dtype fp8" in vllm_bundle.formats["vllm serve"]
     assert "--enable-prefix-caching" in vllm_bundle.formats["vllm serve"]
+
+    yaml_text = vllm_bundle.formats["config.yaml"]
+    assert "model: Qwen/Qwen3-30B-A3B-FP8" in yaml_text
+    assert "max-model-len: 65536" in yaml_text
+    assert "kv-cache-dtype: fp8" in yaml_text
+    assert "enable-prefix-caching: true" in yaml_text
+
+    # Round-trip exported config.yaml back through parse_preset_file
+    yaml_file = tmp_path / "vllm-5090.yaml"
+    yaml_file.write_text(yaml_text, encoding="utf-8")
+    parsed = parse_preset_file(yaml_file)
+    assert parsed.config_source == "yaml_file"
+    assert parsed.engine_config.engine == "vllm"
+    assert parsed.model.hf_repo == "Qwen/Qwen3-30B-A3B-FP8"
+    assert parsed.engine_config.ctx_size == 65536
+    assert parsed.engine_config.kv_cache_k == "fp8"
+    assert "--enable-prefix-caching" in parsed.engine_config.extra_flags
 
     mlx_preset = _by_id("lmf-m4maxmlx")
     mlx_bundle = build_export_bundle(mlx_preset)

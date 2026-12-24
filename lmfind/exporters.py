@@ -197,6 +197,43 @@ def export_vllm_cli(preset: PresetRecord) -> str:
     return " \\\n  ".join(_group_cli_tokens(parts))
 
 
+def export_vllm_yaml(preset: PresetRecord) -> str:
+    """Export a native `vllm serve --config <file>.yaml` configuration file."""
+    cfg = preset.config
+    lines = [
+        f"# lmfind preset: {preset.id} ({preset.title})",
+        f"# Usage: vllm serve --config {preset.id}.yaml",
+        f"# Verified metrics: pp {preset.metrics.pp_tps:.1f} tok/s | tg {preset.metrics.tg_tps:.1f} tok/s | peak VRAM {preset.metrics.peak_vram_gb:.1f} GB",
+        "",
+        f"model: {preset.model.hf_repo}",
+        f"max-model-len: {cfg.ctx_size}",
+    ]
+    if cfg.tensor_parallel and cfg.tensor_parallel > 1:
+        lines.append(f"tensor-parallel-size: {cfg.tensor_parallel}")
+    if cfg.gpu_memory_utilization is not None:
+        lines.append(f"gpu-memory-utilization: {cfg.gpu_memory_utilization}")
+    if cfg.kv_cache_k and cfg.kv_cache_k.lower().startswith("fp8"):
+        lines.append("kv-cache-dtype: fp8")
+
+    # Convert stored CLI extra_flags into YAML key: value pairs
+    i = 0
+    while i < len(cfg.extra_flags):
+        flag = cfg.extra_flags[i]
+        if flag.startswith("--"):
+            key = flag[2:]
+            if i + 1 < len(cfg.extra_flags) and not cfg.extra_flags[i + 1].startswith("-"):
+                lines.append(f"{key}: {cfg.extra_flags[i + 1]}")
+                i += 2
+            else:
+                lines.append(f"{key}: true")
+                i += 1
+        else:
+            i += 1
+
+    lines.extend(["host: 127.0.0.1", "port: 8000"])
+    return "\n".join(lines) + "\n"
+
+
 def export_mlx_cli(preset: PresetRecord) -> str:
     cfg = preset.config
     parts = [
@@ -231,6 +268,7 @@ def build_export_bundle(preset: PresetRecord) -> PresetExportBundle:
             primary_format="vllm serve",
             formats={
                 "vllm serve": export_vllm_cli(preset),
+                "config.yaml": export_vllm_yaml(preset),
             },
         )
     return PresetExportBundle(

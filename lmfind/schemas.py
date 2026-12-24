@@ -56,6 +56,7 @@ ConfigSourceKind = Literal[
     "wrapped_cmd",
     "gguf_header",
     "ini_file",
+    "yaml_file",
     "seed",
 ]
 CaptureMethodKind = Literal["llama_bench", "vllm_bench", "live_server_probe", "dry_run", "seed"]

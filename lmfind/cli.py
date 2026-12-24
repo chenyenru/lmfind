@@ -31,6 +31,7 @@ from lmfind.config_detect import (
     merge_process_and_endpoint,
     parse_command_line,
     parse_llama_ini,
+    parse_preset_file,
     probe_endpoint_config,
 )
 from lmfind.db import DEFAULT_DB_PATH, PresetStore, default_db_path
@@ -299,7 +300,7 @@ def bench(
         help="Local .gguf file OR wrapped launch command after `--` (e.g. `-- llama-server -m model.gguf ...`)",
     ),
     preset: Optional[Path] = typer.Option(
-        None, "--preset", "-P", help="Auto-detect flags from a llama-server .ini preset file"
+        None, "--preset", "-P", help="Auto-detect flags from a llama.cpp .ini or vLLM .yaml preset file"
     ),
     section: Optional[str] = typer.Option(None, "--section", help="Section name inside --preset .ini"),
     profile: ProbeProfileKind = typer.Option("quick", "--profile", "-p", help="quick (3 reps + 4k depth) | full (sweep up to 32k)"),
@@ -332,7 +333,7 @@ def bench(
         if combined_args and not is_single_gguf:
             detected = parse_command_line(combined_args, config_source="wrapped_cmd")
         elif preset is not None:
-            detected = parse_llama_ini(preset, section=section)
+            detected = parse_preset_file(preset, section=section)
         elif is_single_gguf:
             model_file = Path(combined_args[0])
             if model_file.is_file() and model_file.suffix.lower() == ".gguf":

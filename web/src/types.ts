@@ -172,6 +172,7 @@ export interface ClientAttestation {
     | "wrapped_cmd"
     | "gguf_header"
     | "ini_file"
+    | "yaml_file"
     | "seed";
   hardware_fingerprint: string;
   payload_sha256: string;

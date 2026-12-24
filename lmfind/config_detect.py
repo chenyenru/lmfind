@@ -462,6 +462,69 @@ def parse_llama_ini(ini_path: Path | str, section: str | None = None) -> Detecte
     return parse_command_line(tokens, config_source="ini_file")
 
 
+def _parse_simple_yaml(text: str) -> dict[str, Any]:
+    """Parse flat YAML `key: value` mappings via PyYAML if installed, or a safe pure-Python fallback."""
+    try:
+        import yaml  # type: ignore[import-untyped]
+
+        loaded = yaml.safe_load(text)
+        if isinstance(loaded, dict):
+            return loaded
+    except Exception:
+        pass
+
+    data: dict[str, Any] = {}
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or ":" not in line:
+            continue
+        k, v = line.split(":", 1)
+        key = k.strip()
+        val_s = v.split("#", 1)[0].strip().strip('"').strip("'")
+        low = val_s.lower()
+        if low in ("true", "yes"):
+            data[key] = True
+        elif low in ("false", "no"):
+            data[key] = False
+        else:
+            data[key] = val_s
+    return data
+
+
+def parse_vllm_yaml(yaml_path: Path | str) -> DetectedConfig:
+    """Parse a native `vllm serve --config <file>.yaml` preset file into a DetectedConfig."""
+    path = Path(yaml_path)
+    raw_text = path.read_text(encoding="utf-8")
+    data = _parse_simple_yaml(raw_text)
+    if not data:
+        raise ValueError(f"No configuration entries found in {path}")
+
+    tokens = ["vllm", "serve"]
+    model_ref = data.get("model")
+    if model_ref:
+        tokens.append(str(model_ref))
+
+    for raw_key, val in data.items():
+        if raw_key == "model" or val is None:
+            continue
+        flag = f"--{str(raw_key).replace('_', '-')}"
+        if isinstance(val, bool):
+            if val:
+                tokens.append(flag)
+        else:
+            tokens.extend([flag, str(val)])
+
+    return parse_command_line(tokens, config_source="yaml_file")
+
+
+def parse_preset_file(preset_path: Path | str, section: str | None = None) -> DetectedConfig:
+    """Auto-dispatch `.ini` (llama.cpp) or `.yaml`/`.yml` (vLLM) preset files."""
+    path = Path(preset_path)
+    if path.suffix.lower() in (".yaml", ".yml"):
+        return parse_vllm_yaml(path)
+    return parse_llama_ini(path, section=section)
+
+
 def _url_port(url: str | None) -> int | None:
     if not url:
         return None
