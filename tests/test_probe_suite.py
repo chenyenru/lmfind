@@ -12,11 +12,33 @@ from lmfind.seed import SEED_PRESETS
 
 
 def test_varied_prompt_is_unique_across_trials():
-    p1 = build_varied_prompt(512, trial_id="run-a")
-    p2 = build_varied_prompt(512, trial_id="run-b")
-    assert p1 != p2
-    assert "run-a" in p1 and "run-b" in p2
-    assert len(p1) >= 1200
+    for ds in ("wikitext-2", "ruler", "random"):
+        p1 = build_varied_prompt(512, trial_id="run-a", dataset=ds)
+        p2 = build_varied_prompt(512, trial_id="run-b", dataset=ds)
+        assert p1 != p2
+        assert "run-a" in p1 and "run-b" in p2
+        assert len(p1) >= 1200
+
+    # RULER coding dataset contains Python module definitions + authoritative binding key
+    ruler_prompt = build_varied_prompt(1024, trial_id="ruler-1", dataset="ruler")
+    assert "RULER-" in ruler_prompt
+    assert "@dataclass" in ruler_prompt
+
+    # Random dataset sanity guard checks non-empty / UTF-8 without requiring essay prose
+    ok_rand, note_rand = check_output_sanity("alpha beta gamma delta " * 30, dataset="random")
+    assert ok_rand is True
+    assert "random" in note_rand
+
+    # benchmark_detected_config propagates dataset into metrics + synthesized tags
+    from lmfind.attestation import synthesize_preset_metadata
+    from lmfind.config_detect import parse_command_line
+
+    det = parse_command_line("llama-server -hf unsloth/Qwen3-8B-GGUF:Q4_K_M -c 16384 -ngl 99")
+    payload = bench.benchmark_detected_config(det, dataset="ruler", dry_run=True)
+    assert payload.metrics.benchmark_dataset == "ruler"
+    _t, notes, tags = synthesize_preset_metadata(payload)
+    assert "dataset ruler" in notes
+    assert "dataset-ruler" in tags
 
 
 def test_output_sanity_guard_catches_degeneracy():
@@ -69,7 +91,7 @@ def test_parse_llama_bench_json_with_depths_and_stddev():
 def test_probe_live_server_suite_runs_warmup_trials_context_and_concurrency(monkeypatch):
     calls: list[tuple[int, str]] = []
 
-    def fake_request(server_url, engine, model_id, target_prompt_tokens, gen_tokens, trial_id, is_ollama):
+    def fake_request(server_url, engine, model_id, target_prompt_tokens, gen_tokens, trial_id, is_ollama, dataset="wikitext-2"):
         calls.append((target_prompt_tokens, trial_id))
         decay = 1.0 if target_prompt_tokens <= 512 else 0.8
         jitter = 2.0 if trial_id == "base-2" else 0.0
@@ -92,8 +114,8 @@ def test_probe_live_server_suite_runs_warmup_trials_context_and_concurrency(monk
     monkeypatch.setattr(
         bench,
         "_run_llama_cached_depth_probe",
-        lambda base, target_depth, turn_tokens, gen_tokens, trial_id: fake_request(
-            base, "llama.cpp", "m", target_depth, gen_tokens, trial_id, False
+        lambda base, target_depth, turn_tokens, gen_tokens, trial_id, dataset="wikitext-2": fake_request(
+            base, "llama.cpp", "m", target_depth, gen_tokens, trial_id, False, dataset
         ),
     )
     monkeypatch.setattr(

@@ -50,6 +50,8 @@ VerificationKind = Literal["cli_verified", "community"]
 GoalKind = Literal["balanced", "max_tg", "max_pp", "max_ctx", "max_eff"]
 FitStatus = Literal["exact_match", "fits_vram", "hybrid_offload", "tight", "insufficient"]
 ProbeProfileKind = Literal["quick", "full", "custom"]
+BenchmarkDatasetKind = Literal["wikitext-2", "ruler", "random", "llama-bench", "vllm-random"]
+LiveDatasetKind = Literal["wikitext-2", "ruler", "random"]
 ConfigSourceKind = Literal[
     "live_server",
     "process_inspect",
@@ -161,6 +163,7 @@ class PresetObservation(BaseModel):
     gpu_temp_c: float | None = Field(default=None, ge=0)
     host_busy: bool = False
     sanity_passed: bool | None = None
+    benchmark_dataset: BenchmarkDatasetKind | None = None
     is_clean: bool = True
     captured_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
@@ -214,6 +217,7 @@ class BenchmarkMetrics(BaseModel):
     prompt_tokens: int = Field(default=512, ge=1)
     gen_tokens: int = Field(default=128, ge=1)
     profile: ProbeProfileKind | None = None
+    benchmark_dataset: BenchmarkDatasetKind | None = None
     trials: int = Field(default=1, ge=1)
     concurrency: int = Field(default=1, ge=1)
     aggregate_tg_tps: float | None = Field(default=None, ge=0)

@@ -784,9 +784,15 @@ export function PresetDetailDrawer({ item, authUser, onClose, onUpvoted }: Props
                 </span>
               </div>
             )}
+            {preset.metrics.benchmark_dataset && (
+              <div className="spec-row">
+                <span>Benchmark Dataset</span>
+                <span className="mono">{preset.metrics.benchmark_dataset}</span>
+              </div>
+            )}
             {preset.metrics.niah_recall != null && (
               <div className="spec-row">
-                <span>Long-Ctx Recall (NIAH)</span>
+                <span>Long-Ctx Recall (RULER / NIAH)</span>
                 <span
                   className="mono"
                   style={{

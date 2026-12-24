@@ -96,6 +96,7 @@ export interface PresetObservation {
   gpu_temp_c?: number | null;
   host_busy: boolean;
   sanity_passed?: boolean | null;
+  benchmark_dataset?: "wikitext-2" | "ruler" | "random" | "llama-bench" | "vllm-random" | null;
   is_clean: boolean;
   captured_at: string;
 }
@@ -149,6 +150,7 @@ export interface BenchmarkMetrics {
   prompt_tokens: number;
   gen_tokens: number;
   profile?: "quick" | "full" | "custom" | null;
+  benchmark_dataset?: "wikitext-2" | "ruler" | "random" | "llama-bench" | "vllm-random" | null;
   trials?: number;
   concurrency?: number;
   aggregate_tg_tps?: number | null;

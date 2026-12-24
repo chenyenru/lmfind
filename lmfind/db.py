@@ -108,6 +108,7 @@ def _build_observation(payload: PresetCreate) -> PresetObservation:
         gpu_temp_c=env.gpu_temp_c if env else None,
         host_busy=host_busy,
         sanity_passed=m.sanity_passed,
+        benchmark_dataset=m.benchmark_dataset,
         is_clean=is_clean,
         captured_at=payload.attestation.captured_at if payload.attestation else datetime.now(timezone.utc),
     )

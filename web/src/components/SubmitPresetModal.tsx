@@ -26,6 +26,7 @@ export function SubmitPresetModal({
   const [ggufPath, setGgufPath] = useState("./models/Qwen3-30B-A3B-Q4_K_M.gguf");
   const [iniPath, setIniPath] = useState("./my-setup.ini");
   const [hfRepo, setHfRepo] = useState("unsloth/Qwen3-30B-A3B-GGUF");
+  const [dataset, setDataset] = useState<"wikitext-2" | "ruler" | "random">("wikitext-2");
   const [profile, setProfile] = useState<"quick" | "full">("quick");
   const [dryRun, setDryRun] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -64,6 +65,7 @@ export function SubmitPresetModal({
   const apiFlag =
     apiOrigin.includes("5173") || apiOrigin === defaultSpaceOrigin ? "" : ` --api ${apiOrigin}`;
   const profileFlag = profile === "full" ? " --profile full" : "";
+  const datasetFlag = mode === "capture" && dataset !== "wikitext-2" ? ` --dataset ${dataset}` : "";
   const dryFlag = dryRun ? " --dry-run" : "";
   const cleanHf = hfRepo.trim();
   const hfFlag = cleanHf ? ` --hf-repo ${cleanHf}` : "";
@@ -71,7 +73,7 @@ export function SubmitPresetModal({
   let command = "";
   let description = "";
   if (mode === "capture") {
-    command = `${cliPrefix} capture${hfFlag}${profileFlag}${dryFlag}${apiFlag}`;
+    command = `${cliPrefix} capture${hfFlag}${datasetFlag}${profileFlag}${dryFlag}${apiFlag}`;
     description =
       "Scans your running llama-server, Ollama, vLLM, or MLX process, merges CLI flags with live /props metadata, runs warmup + 3 trials + context scaling + sanity check + live memory telemetry, and submits directly. A public Hugging Face repo is required (auto-detected from -hf / GGUF header / HF cache, or pass --hf-repo).";
   } else if (mode === "wrap") {
@@ -196,6 +198,35 @@ export function SubmitPresetModal({
             onChange={(e) => setHfRepo(e.target.value)}
           />
         </div>
+
+        {mode === "capture" && (
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+            <span style={{ fontSize: 11.5, fontWeight: 600, color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.05em" }}>
+              Dataset:
+            </span>
+            <button
+              type="button"
+              className={`pill ${dataset === "wikitext-2" ? "active" : ""}`}
+              onClick={() => setDataset("wikitext-2")}
+            >
+              WikiText-2
+            </button>
+            <button
+              type="button"
+              className={`pill ${dataset === "ruler" ? "active" : ""}`}
+              onClick={() => setDataset("ruler")}
+            >
+              Coding / RULER
+            </button>
+            <button
+              type="button"
+              className={`pill ${dataset === "random" ? "active" : ""}`}
+              onClick={() => setDataset("random")}
+            >
+              Random (Kernel)
+            </button>
+          </div>
+        )}
 
         <div className="code-block" style={{ whiteSpace: "pre-wrap", wordBreak: "break-all" }}>
           {command}

@@ -202,7 +202,8 @@ def synthesize_preset_metadata(payload: PresetCreate) -> tuple[str, str, list[st
     src = att.config_source if att else "detected"
     method = att.capture_method if att else "client"
     prof = met.profile or "standard"
-    summary_parts = [f"Auto-captured via {method} ({src}, {prof} profile, {met.trials} trials)"]
+    ds_part = f", dataset {met.benchmark_dataset}" if met.benchmark_dataset else ""
+    summary_parts = [f"Auto-captured via {method} ({src}, {prof} profile{ds_part}, {met.trials} trials)"]
     if cfg.kv_cache_k:
         summary_parts.append(f"KV {cfg.kv_cache_k}")
     if cfg.engine == "llama.cpp":
@@ -221,6 +222,8 @@ def synthesize_preset_metadata(payload: PresetCreate) -> tuple[str, str, list[st
     }
     if m.architecture == "moe":
         tags.add("moe")
+    if met.benchmark_dataset:
+        tags.add(f"dataset-{met.benchmark_dataset}")
     if cfg.override_tensors:
         tags.add("moe-offload")
     if cfg.kv_cache_k and cfg.kv_cache_k.lower() != "f16":

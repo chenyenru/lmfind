@@ -47,10 +47,12 @@ from lmfind.prompts import (
 )
 from lmfind.quality import run_llama_perplexity, run_niah_probe
 from lmfind.schemas import (
+    BenchmarkDatasetKind,
     BenchmarkMetrics,
     CaptureMethodKind,
     ContextPoint,
     EngineConfig,
+    LiveDatasetKind,
     ModelSpec,
     PresetCreate,
     ProbeProfileKind,
@@ -264,27 +266,34 @@ def _run_single_live_request(
     gen_tokens: int,
     trial_id: str,
     is_ollama: bool,
+    dataset: LiveDatasetKind = "wikitext-2",
 ) -> dict[str, object]:
     """Execute one calibrated non-cached generation request and return timings + output text."""
     base = server_url.rstrip("/")
 
     if engine == "llama.cpp" and not is_ollama:
-        prompt, _ = calibrate_prompt_for_llama_server(base, target_prompt_tokens, trial_id=trial_id)
+        prompt, _ = calibrate_prompt_for_llama_server(
+            base, target_prompt_tokens, trial_id=trial_id, dataset=dataset
+        )
         t0 = time.perf_counter()
         token_times: list[float] = []
         text_parts: list[str] = []
         timings: dict[str, object] = {}
 
+        body: dict[str, object] = {
+            "prompt": prompt,
+            "n_predict": gen_tokens,
+            "temperature": 0.0,
+            "cache_prompt": False,
+            "stream": True,
+        }
+        if dataset in ("wikitext-2", "random"):
+            body["ignore_eos"] = True
+
         with httpx.stream(
             "POST",
             f"{base}/completion",
-            json={
-                "prompt": prompt,
-                "n_predict": gen_tokens,
-                "temperature": 0.0,
-                "cache_prompt": False,
-                "stream": True,
-            },
+            json=body,
             timeout=180.0,
         ) as stream:
             stream.raise_for_status()
@@ -347,7 +356,7 @@ def _run_single_live_request(
             "text": "".join(text_parts),
         }
 
-    prompt = build_varied_prompt(target_prompt_tokens, trial_id=trial_id)
+    prompt = build_varied_prompt(target_prompt_tokens, trial_id=trial_id, dataset=dataset)
 
     if is_ollama:
         ollama_model = model_id.removeprefix("ollama/")
@@ -474,12 +483,15 @@ def _run_llama_cached_depth_probe(
     turn_tokens: int,
     gen_tokens: int,
     trial_id: str,
+    dataset: LiveDatasetKind = "wikitext-2",
 ) -> dict[str, object]:
     """Populate KV cache to `target_depth` once, then time an incremental `turn_tokens` + decode.
 
     Matches real multi-turn chat/coding latency and `llama-bench -d <depth>`.
     """
-    prefix, _ = calibrate_prompt_for_llama_server(base, target_depth, trial_id=f"{trial_id}-pfx")
+    prefix, _ = calibrate_prompt_for_llama_server(
+        base, target_depth, trial_id=f"{trial_id}-pfx", dataset=dataset
+    )
     # Step A: prime KV cache with prefix (pinned to id_slot=0 for multi-slot llama-server)
     prime_resp = httpx.post(
         f"{base}/completion",
@@ -496,23 +508,26 @@ def _run_llama_cached_depth_probe(
     prime_resp.raise_for_status()
 
     # Step B: append fresh incremental turn reusing cached KV prefix in slot 0
-    turn = build_varied_prompt(turn_tokens, trial_id=f"{trial_id}-turn")
+    turn = build_varied_prompt(turn_tokens, trial_id=f"{trial_id}-turn", dataset=dataset)
     full_prompt = f"{prefix}\n\n[Follow-up Turn {trial_id}]\n{turn}"
 
     t0 = time.perf_counter()
     token_times: list[float] = []
     timings: dict[str, object] = {}
+    turn_body: dict[str, object] = {
+        "prompt": full_prompt,
+        "n_predict": gen_tokens,
+        "temperature": 0.0,
+        "cache_prompt": True,
+        "id_slot": 0,
+        "stream": True,
+    }
+    if dataset in ("wikitext-2", "random"):
+        turn_body["ignore_eos"] = True
     with httpx.stream(
         "POST",
         f"{base}/completion",
-        json={
-            "prompt": full_prompt,
-            "n_predict": gen_tokens,
-            "temperature": 0.0,
-            "cache_prompt": True,
-            "id_slot": 0,
-            "stream": True,
-        },
+        json=turn_body,
         timeout=240.0,
     ) as stream:
         stream.raise_for_status()
@@ -625,6 +640,7 @@ def probe_live_server_suite(
     pid: int | None = None,
     unified_memory: bool = False,
     profile: ProbeProfileKind = "quick",
+    dataset: LiveDatasetKind = "wikitext-2",
     trials: int = 3,
     prompt_tokens: int = 512,
     gen_tokens: int = 128,
@@ -632,7 +648,7 @@ def probe_live_server_suite(
     run_niah: bool = False,
     progress: ProgressFn | None = None,
 ) -> dict[str, object]:
-    """Run warmup + multi-trial baseline + context scaling + optional concurrency + power + NIAH."""
+    """Run warmup + multi-trial baseline + context scaling + optional concurrency + power + NIAH/RULER."""
     base = server_url.rstrip("/")
     is_ollama = engine == "llama.cpp" and _is_ollama_endpoint(base)
     emit = progress or (lambda _msg: None)
@@ -643,9 +659,16 @@ def probe_live_server_suite(
     sampler.sample_idle_baseline(duration_s=1.0)
 
     # 1. Warmup pass (discarded)
-    emit("Warmup pass (64 prompt / 16 gen tokens)...")
+    emit(f"Warmup pass ({dataset} · 64 prompt / 16 gen tokens)...")
     _run_single_live_request(
-        base, engine, model_id, target_prompt_tokens=64, gen_tokens=16, trial_id="warmup", is_ollama=is_ollama
+        base,
+        engine,
+        model_id,
+        target_prompt_tokens=64,
+        gen_tokens=16,
+        trial_id="warmup",
+        is_ollama=is_ollama,
+        dataset=dataset,
     )
 
     sampler.start()
@@ -662,7 +685,7 @@ def probe_live_server_suite(
         sanity_note = "coherent"
 
         for i in range(max(1, trials)):
-            emit(f"Baseline trial {i + 1}/{trials} (pp{prompt_tokens} / tg{gen_tokens})...")
+            emit(f"Baseline trial {i + 1}/{trials} ({dataset} · pp{prompt_tokens} / tg{gen_tokens})...")
             res = _run_single_live_request(
                 base,
                 engine,
@@ -671,6 +694,7 @@ def probe_live_server_suite(
                 gen_tokens=gen_tokens,
                 trial_id=f"base-{i + 1}",
                 is_ollama=is_ollama,
+                dataset=dataset,
             )
             pp_samples.append(float(res["pp_tps"]))
             tg_samples.append(float(res["tg_tps"]))
@@ -684,7 +708,7 @@ def probe_live_server_suite(
             actual_prompt_n = int(res["prompt_tokens"])
             actual_gen_n = int(res["gen_tokens"])
 
-            ok, note = check_output_sanity(str(res.get("text", "")))
+            ok, note = check_output_sanity(str(res.get("text", "")), dataset=dataset)
             if not ok and sanity_ok:
                 sanity_ok = False
                 sanity_note = note
@@ -708,16 +732,17 @@ def probe_live_server_suite(
         checkpoints = context_checkpoints_for(ctx_size=ctx_size, gen_tokens=gen_tokens, profile=profile)
         for target_ctx in checkpoints:
             if engine == "llama.cpp" and not is_ollama and target_ctx + prompt_tokens + gen_tokens + 128 < ctx_size:
-                emit(f"Cached-prefix depth probe (d={target_ctx // 1024}k + pp{prompt_tokens} / tg{gen_tokens})...")
+                emit(f"Cached-prefix depth probe ({dataset} · d={target_ctx // 1024}k + pp{prompt_tokens} / tg{gen_tokens})...")
                 ctx_res = _run_llama_cached_depth_probe(
                     base=base,
                     target_depth=target_ctx,
                     turn_tokens=prompt_tokens,
                     gen_tokens=gen_tokens,
                     trial_id=f"depth-{target_ctx}",
+                    dataset=dataset,
                 )
             else:
-                emit(f"Context scaling probe ({target_ctx // 1024}k prompt / tg{gen_tokens})...")
+                emit(f"Context scaling probe ({dataset} · {target_ctx // 1024}k prompt / tg{gen_tokens})...")
                 ctx_res = _run_single_live_request(
                     base,
                     engine,
@@ -726,6 +751,7 @@ def probe_live_server_suite(
                     gen_tokens=gen_tokens,
                     trial_id=f"ctx-{target_ctx}",
                     is_ollama=is_ollama,
+                    dataset=dataset,
                 )
             context_curve.append(
                 ContextPoint(
@@ -738,7 +764,7 @@ def probe_live_server_suite(
         # 4. Optional concurrency wave
         aggregate_tg: float | None = None
         if concurrency > 1:
-            emit(f"Concurrency probe ({concurrency}x parallel streams)...")
+            emit(f"Concurrency probe ({concurrency}x parallel streams · {dataset})...")
             t_start = time.perf_counter()
             with ThreadPoolExecutor(max_workers=concurrency) as pool:
                 futs = [
@@ -751,6 +777,7 @@ def probe_live_server_suite(
                         gen_tokens,
                         f"conc-{c}",
                         is_ollama,
+                        dataset,
                     )
                     for c in range(concurrency)
                 ]
@@ -760,12 +787,12 @@ def probe_live_server_suite(
             aggregate_tg = round(total_out / wall_s, 2)
             ttft_p95 = _p95([float(r["ttft_ms"]) for r in conc_results])
 
-        # 5. Optional Needle-in-a-Haystack long-context fidelity check (auto on `full` or `--niah`)
+        # 5. Optional RULER / Needle-in-a-Haystack long-context fidelity check (auto on `full`, `ruler`, or `--niah`)
         niah_recall: float | None = None
         niah_ctx_tokens: int | None = None
-        if run_niah or profile == "full":
-            niah_target = 8192 if profile == "full" else 4096
-            emit(f"Running 3-depth Needle-in-a-Haystack recall check (~{min(niah_target, max(512, ctx_size - 512)) // 1024}k ctx)...")
+        if run_niah or profile == "full" or dataset == "ruler":
+            niah_target = 8192 if (profile == "full" or dataset == "ruler") else 4096
+            emit(f"Running 3-depth RULER / NIAH recall check (~{min(niah_target, max(512, ctx_size - 512)) // 1024}k ctx)...")
             niah = run_niah_probe(
                 ask_fn=lambda p, mt: _ask_live_text(base, engine, model_id, p, mt, is_ollama),
                 ctx_size=ctx_size,
@@ -860,6 +887,7 @@ def benchmark_detected_config(
     prompt_tokens: int = 512,
     gen_tokens: int = 128,
     profile: ProbeProfileKind = "quick",
+    dataset: LiveDatasetKind = "wikitext-2",
     trials: int = 3,
     concurrency: int = 1,
     run_niah: bool = False,
@@ -892,6 +920,7 @@ def benchmark_detected_config(
             }
         )
     capture_method: CaptureMethodKind
+    benchmark_dataset: BenchmarkDatasetKind = dataset
 
     pp_std: float | None = None
     tg_std: float | None = None
@@ -1007,6 +1036,7 @@ def benchmark_detected_config(
             peak_vram = round(model.file_size_gb * 1.15 + (cfg.ctx_size / 32768) * 1.6, 1)
         context_curve = [ContextPoint(ctx_tokens=0, pp_tps=pp_tps, tg_tps=tg_tps)]
         capture_method = "vllm_bench"
+        benchmark_dataset = "vllm-random"
         verification = "cli_verified"
     elif use_live_server:
         if not detected.server_url:
@@ -1022,6 +1052,7 @@ def benchmark_detected_config(
             pid=detected.pid,
             unified_memory=hw.unified_memory,
             profile=profile,
+            dataset=dataset,
             trials=trials,
             prompt_tokens=prompt_tokens,
             gen_tokens=gen_tokens,
@@ -1174,6 +1205,7 @@ def benchmark_detected_config(
         else:
             peak_vram = round(model.file_size_gb * 1.15 + (cfg.ctx_size / 32768) * 1.6, 1)
         capture_method = "llama_bench"
+        benchmark_dataset = "llama-bench"
         verification = "cli_verified"
 
     if hw.backend == "cpu":
@@ -1204,6 +1236,7 @@ def benchmark_detected_config(
         prompt_tokens=prompt_tokens,
         gen_tokens=gen_tokens,
         profile=profile,
+        benchmark_dataset=benchmark_dataset,
         trials=trials,
         concurrency=concurrency,
         aggregate_tg_tps=aggregate_tg,
