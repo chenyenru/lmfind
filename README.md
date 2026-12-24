@@ -20,7 +20,7 @@ A community hardware benchmark & runnable tuning-preset registry for local LLMs 
 
 Every entry in `lmfind` is **captured and attested directly by the CLI client** on real hardware, attributed to a **verified Hugging Face account**, and tied to a public **Hugging Face model repository (`owner/repo`)** so anyone can copy a verified launch command and run it immediately.
 
-## Contribute Your Rig (Zero-Install via `uvx`)
+## Contribute Your Setup (Zero-Install via `uvx`)
 
 Sign in once with a free read-only Hugging Face token (used only to verify your Hugging Face username server-side), then run one command:
 
@@ -38,7 +38,7 @@ uvx --from git+https://github.com/chenyenru/lmfind \
   llama-server -m ./Qwen3-30B-A3B-UD-Q4_K_XL.gguf -c 32768 -ngl 99 -fa on -ctk q8_0 -ctv q8_0
 ```
 
-### Find & Run the Best Setup for Your Rig
+### Find & Run the Best Recipes for Your Setup
 
 ```bash
 # Auto-detect your hardware and get top verified recommendations
@@ -53,7 +53,7 @@ uvx --from git+https://github.com/chenyenru/lmfind lmfind run <preset-id>
 
 - **Auto-detected configs & hardware:** Inspects running `llama-server`, Ollama, `vLLM`, and `mlx_lm.server` processes, `.gguf` binary headers, `.ini` presets, and local GPU/VRAM/RAM/power telemetry.
 - **Multi-stage benchmark probes:** Warmup, repeated trials (median + std + IQR), TTFT/TPOT/ITL latency, cached-prefix context-depth scaling curves, NIAH long-context recall, output sanity checks, and `tok/s/W` + `J/tok` power efficiency.
-- **Per-user datapoints, Stock vs. Eco & Engine Build comparison:** Multiple submissions on the same `(rig + model/quant + flags)` aggregate into one canonical setup with interactive scatter plots, Eco/Battery breakdowns, and chronological Engine Build deltas (`b5180 → b5412 → b5690`).
+- **Per-user datapoints, Stock vs. Eco & Engine Build comparison:** Multiple submissions on the same `(setup + model/quant + flags)` aggregate into one canonical setup with interactive scatter plots, Eco/Battery breakdowns, and chronological Engine Build deltas (`b5180 → b5412 → b5690`).
 - **Color-blind-safe UI:** High-contrast Warm Paper palette with Okabe-Ito tones and redundant geometric markers (`●` Clean, `◆` Eco/Battery, `✕` Busy/Throttled).
 
 ## Self-Hosting on Hugging Face Spaces (Free)

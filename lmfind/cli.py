@@ -520,7 +520,7 @@ def recommend(
     verified: bool = typer.Option(False, "--verified", help="Only recommend CLI-verified presets"),
     api_url: str = typer.Option(DEFAULT_API_URL, "--api", help="lmfind API base URL"),
 ) -> None:
-    """Get the top 3 community-verified setups for your rig in one command."""
+    """Get the top 3 community-verified recipes for your setup in one command."""
     if gpu is None and vram is None and ram is None:
         hw = detect_hardware()
         vram = hw.total_vram_gb
@@ -529,7 +529,7 @@ def recommend(
         detected_os = hw.os
         detected_backend = hw.backend
         detected_unified = hw.unified_memory
-        console.print(f"[bold cyan]Your rig:[/bold cyan] {hw.summary}")
+        console.print(f"[bold cyan]Your setup:[/bold cyan] {hw.summary}")
     else:
         detected_os = None
         detected_backend = None
@@ -543,7 +543,7 @@ def recommend(
             ]
             if part
         )
-        console.print(f"[bold cyan]Target rig:[/bold cyan] {desc}")
+        console.print(f"[bold cyan]Target setup:[/bold cyan] {desc}")
 
     params = {
         "gpu_query": gpu,
@@ -599,7 +599,7 @@ def recommend(
     }
     for pick in bundle.picks:
         p = pick.preset
-        conf = f"{p.confirmations} rigs" if p.confirmations > 1 else "1 rig"
+        conf = f"{p.confirmations} setups" if p.confirmations > 1 else "1 setup"
         console.print(
             Panel(
                 f"[bold]{p.model.name} [cyan]{p.model.quant}[/cyan][/bold] on [dim]{p.hardware.summary}[/dim]\n"
@@ -614,7 +614,7 @@ def recommend(
             )
         )
     console.print(
-        f"[dim]{bundle.total_fitting} total setups fit your rig. "
+        f"[dim]{bundle.total_fitting} total recipes fit your setup. "
         f"Run `lmfind run <ID>` to launch or `lmfind pull <ID>` to export preset.ini.[/dim]"
     )
 
@@ -649,7 +649,7 @@ def run_preset(
         Panel(
             Syntax(pretty_cmd, "bash", theme="monokai", word_wrap=True),
             title=f"Launch {record.id} · {record.model.name} {record.model.quant}",
-            subtitle=f"{record.metrics.tg_tps:.1f} tok/s · {record.config.ctx_size // 1024}k ctx · confirmed on {record.confirmations} rigs",
+            subtitle=f"{record.metrics.tg_tps:.1f} tok/s · {record.config.ctx_size // 1024}k ctx · confirmed on {record.confirmations} setups",
             border_style="green",
         )
     )
@@ -908,7 +908,7 @@ def _post_preset(payload: PresetCreate, api_url: str, hf_token: str | None = Non
         resp.raise_for_status()
         created = PresetRecord.model_validate(resp.json())
         action_txt = (
-            f"Confirmed existing recipe (now {created.confirmations} rigs)!"
+            f"Confirmed existing recipe (now {created.confirmations} setups)!"
             if created.confirmations > 1
             else "Submitted directly from client!"
         )
@@ -931,5 +931,5 @@ def _post_preset(payload: PresetCreate, api_url: str, hf_token: str | None = Non
         except ValueError as val_err:
             console.print(f"[red]Cannot save submission:[/red] {val_err}")
             raise typer.Exit(code=1)
-        conf_txt = f" (now confirmed on {created.confirmations} rigs)" if created.confirmations > 1 else ""
+        conf_txt = f" (now confirmed on {created.confirmations} setups)" if created.confirmations > 1 else ""
         console.print(f"[bold green]Saved locally![/bold green] Preset ID: [cyan]{created.id}[/cyan]{conf_txt}")

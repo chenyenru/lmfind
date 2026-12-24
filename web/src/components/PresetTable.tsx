@@ -160,11 +160,11 @@ export function PresetTable({
           <div className="empty-state-kicker mono">NO VERIFIED CAPTURES YET</div>
           <h3>
             Be the first to benchmark{" "}
-            {rigSummary && rigSummary !== "All Community Rigs" ? rigSummary : "this setup"}
+            {rigSummary && rigSummary !== "All Community Setups" ? rigSummary : "this setup"}
           </h3>
           <p>
             Every entry in lmfind is a real, client-attested run — no synthetic or manually typed
-            scores. Have a running llama-server, Ollama, vLLM, or MLX server on this rig? Submit it
+            scores. Have a running llama-server, Ollama, vLLM, or MLX server on this setup? Submit it
             in two commands (a free read-only Hugging Face token verifies your handle):
           </p>
           <div className="code-block" style={{ textAlign: "left", whiteSpace: "pre-wrap" }}>
@@ -221,7 +221,7 @@ export function PresetTable({
               Fit{sortArrow("fit")}
             </th>
             <th className="num" style={{ cursor: "pointer" }} onClick={() => toggleSort("rigs")}>
-              Rigs{sortArrow("rigs")}
+              Setups{sortArrow("rigs")}
             </th>
             <th />
           </tr>
@@ -402,7 +402,7 @@ export function PresetTable({
                 <td className="num mono" style={{ color: "var(--text-muted)" }}>
                   <span
                     style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
-                    title={`Confirmed on ${preset.confirmations} rigs · ${preset.upvotes} upvotes`}
+                    title={`Confirmed on ${preset.confirmations} setups · ${preset.upvotes} upvotes`}
                   >
                     <Users size={12} />
                     {preset.confirmations}

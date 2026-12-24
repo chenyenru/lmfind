@@ -152,7 +152,7 @@ export function TopPicksStrip({ bundle, rigSummary, onInspect }: Props) {
 
               <div className="pick-foot">
                 <span>
-                  <Users size={11} /> Confirmed on {p.confirmations} rig{p.confirmations === 1 ? "" : "s"}
+                  <Users size={11} /> Confirmed on {p.confirmations} setup{p.confirmations === 1 ? "" : "s"}
                 </span>
                 <span className="mono">lmfind run {p.id}</span>
               </div>

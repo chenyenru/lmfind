@@ -112,7 +112,7 @@ export default function App() {
       filters.ram_gb.trim() ? `${filters.ram_gb.trim()} GB RAM` : "",
     ]
       .filter(Boolean)
-      .join(" · ") || "All Community Rigs";
+      .join(" · ") || "All Community Setups";
 
   return (
     <div className="app-shell">
@@ -156,11 +156,11 @@ export default function App() {
       <section className="contribute-card">
         <div className="contribute-head">
           <div>
-            <h3>Contribute your rig &amp; model benchmarks</h3>
+            <h3>Contribute your setup &amp; model benchmarks</h3>
             <p>
               lmfind only lists real, client-attested hardware runs — zero dummy data. Sign in once
               with a free read-only Hugging Face token, then run one zero-install command to add
-              your rig, model, or engine build.
+              your setup, model, or engine build.
             </p>
           </div>
           <button

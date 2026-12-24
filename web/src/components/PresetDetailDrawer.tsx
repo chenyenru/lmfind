@@ -402,7 +402,7 @@ export function PresetDetailDrawer({ item, authUser, onClose, onUpvoted }: Props
                   Community Runs, Engine Builds &amp; Power Breakdown
                 </h3>
                 <span className="mono" style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
-                  {preset.confirmations} rig{preset.confirmations === 1 ? "" : "s"} · {obs.length} run{obs.length === 1 ? "" : "s"} ({cleanCount} clean)
+                  {preset.confirmations} setup{preset.confirmations === 1 ? "" : "s"} · {obs.length} run{obs.length === 1 ? "" : "s"} ({cleanCount} clean)
                   {obs.length > 1 ? ` · range ${minTg.toFixed(1)}–${maxTg.toFixed(1)} t/s` : ""}
                 </span>
               </div>

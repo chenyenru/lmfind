@@ -116,7 +116,7 @@ def is_platform_compatible(preset: PresetRecord, query: MatchRequest) -> tuple[b
     # 0. CPU-only target gates out GPU-only engines and GPU-resident presets
     if target_cpu_only:
         if cfg.engine in ("vllm", "mlx"):
-            return False, f"{cfg.engine} requires GPU acceleration (incompatible with CPU-only rig)"
+            return False, f"{cfg.engine} requires GPU acceleration (incompatible with CPU-only setup)"
         if hw.backend != "cpu" and cfg.gpu_layers != 0 and preset.metrics.peak_vram_gb > 0:
             return False, f"Requires {preset.metrics.peak_vram_gb:.1f} GB VRAM (CPU-only target)"
 
@@ -428,7 +428,7 @@ def build_recommendations(
     def _why_text(item: MatchedPreset, focus: str) -> str:
         p = item.preset
         conf = (
-            f"confirmed on {p.confirmations} rigs"
+            f"confirmed on {p.confirmations} setups"
             if p.confirmations > 1
             else ("CLI-verified" if p.verification == "cli_verified" else "community config")
         )

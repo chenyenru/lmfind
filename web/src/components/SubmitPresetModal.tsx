@@ -24,7 +24,7 @@ export function SubmitPresetModal({
     "llama-server -m ./Qwen3-30B-A3B-UD-Q4_K_XL.gguf -c 32768 -ngl 99 -fa on -ctk q8_0 -ctv q8_0"
   );
   const [ggufPath, setGgufPath] = useState("./models/Qwen3-30B-A3B-Q4_K_M.gguf");
-  const [iniPath, setIniPath] = useState("./my-rig.ini");
+  const [iniPath, setIniPath] = useState("./my-setup.ini");
   const [hfRepo, setHfRepo] = useState("unsloth/Qwen3-30B-A3B-GGUF");
   const [profile, setProfile] = useState<"quick" | "full">("quick");
   const [dryRun, setDryRun] = useState(false);
@@ -180,7 +180,7 @@ export function SubmitPresetModal({
             <label>Path to your llama.cpp .ini or vLLM .yaml file</label>
             <input
               className="mono"
-              placeholder="./my-rig.ini or ./vllm-config.yaml"
+              placeholder="./my-setup.ini or ./vllm-config.yaml"
               value={iniPath}
               onChange={(e) => setIniPath(e.target.value)}
             />

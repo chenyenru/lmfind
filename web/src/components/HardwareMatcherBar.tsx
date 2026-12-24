@@ -15,7 +15,7 @@ interface RigShortcut {
 }
 
 const RIG_SHORTCUTS: RigShortcut[] = [
-  { label: "Any Rig", gpu_query: "", vram_gb: "", ram_gb: "", os: "", backend: "", unified_memory: "" },
+  { label: "Any Setup", gpu_query: "", vram_gb: "", ram_gb: "", os: "", backend: "", unified_memory: "" },
   { label: "RTX 3060 12GB", gpu_query: "RTX 3060", vram_gb: "12", ram_gb: "32", os: "", backend: "", unified_memory: "false" },
   { label: "RTX 4060 Ti 16GB", gpu_query: "4060 Ti", vram_gb: "16", ram_gb: "32", os: "", backend: "", unified_memory: "false" },
   { label: "RTX 3090 24GB", gpu_query: "RTX 3090", vram_gb: "24", ram_gb: "64", os: "", backend: "", unified_memory: "false" },
@@ -129,7 +129,7 @@ async function detectBrowserRig(): Promise<BrowserRigGuess> {
     unified_memory,
     note: gpuQuery
       ? `Detected ${gpuQuery} (${backend || os}${threadNote}) via browser — enter exact VRAM/RAM or run \`lmfind recommend\` locally for hardware-level detection.`
-      : `Browser hides exact GPU model (${os}${threadNote}) — enter your VRAM/RAM or pick a rig preset above.`,
+      : `Browser hides exact GPU model (${os}${threadNote}) — enter your VRAM/RAM or pick a setup preset above.`,
   };
 }
 
@@ -214,10 +214,10 @@ export function HardwareMatcherBar({ filters, onChange, onReset }: Props) {
           title="Auto-detect your machine's GPU, VRAM, RAM, and OS"
         >
           <Cpu size={13} />
-          {detecting ? "Detecting..." : "Detect My Rig"}
+          {detecting ? "Detecting..." : "Detect My Setup"}
         </button>
         <span className="rig-label" style={{ marginLeft: 4 }}>
-          Or Pick Rig:
+          Or Pick Setup:
         </span>
         {RIG_SHORTCUTS.map((rig) => (
           <button

@@ -25,7 +25,7 @@ uvx --from git+https://github.com/chenyenru/lmfind \
 ```
 
 - A public Hugging Face repository (`owner/repo`) is required so other users can download and run your exact setup.
-- Multiple users running the same `(rig + model/quant + flags)` merge into one canonical setup with per-user datapoints, Stock vs. Eco/Battery power breakdowns, and Engine Build progressions (`b5180 → b5412 → b5690`).
+- Multiple users running the same `(setup + model/quant + flags)` merge into one canonical setup with per-user datapoints, Stock vs. Eco/Battery power breakdowns, and Engine Build progressions (`b5180 → b5412 → b5690`).
 
 ---
 
