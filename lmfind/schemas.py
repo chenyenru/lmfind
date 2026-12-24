@@ -164,6 +164,7 @@ class PresetObservation(BaseModel):
     host_busy: bool = False
     sanity_passed: bool | None = None
     benchmark_dataset: BenchmarkDatasetKind | None = None
+    capture_method: CaptureMethodKind | None = None
     is_clean: bool = True
     captured_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
@@ -272,6 +273,8 @@ class MatchRequest(BaseModel):
     os: OSKind | None = None
     backend: BackendKind | None = None
     engine: EngineKind | None = None
+    dataset: BenchmarkDatasetKind | None = None
+    capture_method: CaptureMethodKind | None = None
     model_query: str | None = None
     quant: str | None = None
     min_ctx: int | None = Field(default=None, ge=0)

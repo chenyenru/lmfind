@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Check, Copy, Terminal } from "lucide-react";
+import { Check, Copy, Info, Terminal } from "lucide-react";
 import { fetchCurrentUser, fetchPresets, fetchRecommendations, fetchStats } from "./api";
 import { HardwareMatcherBar } from "./components/HardwareMatcherBar";
 import { Header } from "./components/Header";
@@ -23,6 +23,7 @@ const DEFAULT_FILTERS: FilterState = {
   os: "",
   unified_memory: "",
   engine: "",
+  dataset: "",
   backend: "",
   model_query: "",
   min_ctx: "",
@@ -134,6 +135,8 @@ export default function App() {
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
+          gap: 10,
+          flexWrap: "wrap",
           fontSize: 12.5,
           color: "var(--text-muted)",
         }}
@@ -141,6 +144,16 @@ export default function App() {
         <span>
           All <strong className="mono">{items.length}</strong> community setups — click the copy
           icon to grab a launch command or click a row for deep telemetry
+        </span>
+        <span
+          className="method-note"
+          title="Bare-metal llama-bench measures pure C++ kernel speed without HTTP/chat-template overhead, whereas live server probes (wikitext-2, ruler, random) include end-to-end serving latency. Engines also use different quant formats (GGUF vs. FP8 vs. MLX)."
+        >
+          <Info size={12} />
+          <span>
+            Comparing engines: <strong className="mono">llama-bench</strong> is bare-metal;{" "}
+            <strong className="mono">live</strong> probes include HTTP serving overhead; quant formats differ across engines.
+          </span>
         </span>
       </div>
 

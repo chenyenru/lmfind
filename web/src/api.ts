@@ -40,6 +40,7 @@ function buildFilterParams(filters: FilterState): URLSearchParams {
   if (filters.os) params.set("os", filters.os);
   if (filters.unified_memory) params.set("unified_memory", filters.unified_memory);
   if (filters.engine) params.set("engine", filters.engine);
+  if (filters.dataset) params.set("dataset", filters.dataset);
   if (filters.backend) params.set("backend", filters.backend);
   if (filters.model_query.trim()) params.set("model_query", filters.model_query.trim());
   if (filters.min_ctx.trim()) params.set("min_ctx", filters.min_ctx.trim());

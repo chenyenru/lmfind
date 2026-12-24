@@ -359,6 +359,22 @@ def matches_filters(preset: PresetRecord, query: MatchRequest) -> bool:
     """Hard filters for engine, backend, OS, model text, quant, min context, verified."""
     if query.engine and preset.config.engine != query.engine:
         return False
+    if query.dataset:
+        inferred_ds = preset.metrics.benchmark_dataset or (
+            "llama-bench"
+            if preset.attestation and preset.attestation.capture_method == "llama_bench"
+            else "vllm-random"
+            if preset.attestation and preset.attestation.capture_method == "vllm_bench"
+            else None
+        )
+        obs_ds = {o.benchmark_dataset for o in preset.observations if o.benchmark_dataset}
+        if inferred_ds != query.dataset and query.dataset not in obs_ds:
+            return False
+    if query.capture_method:
+        preset_cm = preset.attestation.capture_method if preset.attestation else None
+        obs_cm = {o.capture_method for o in preset.observations if o.capture_method}
+        if preset_cm != query.capture_method and query.capture_method not in obs_cm:
+            return False
     if query.backend and preset.hardware.backend != query.backend:
         return False
     if query.os and preset.hardware.os != query.os:

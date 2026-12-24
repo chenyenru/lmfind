@@ -109,6 +109,7 @@ def _build_observation(payload: PresetCreate) -> PresetObservation:
         host_busy=host_busy,
         sanity_passed=m.sanity_passed,
         benchmark_dataset=m.benchmark_dataset,
+        capture_method=payload.attestation.capture_method if payload.attestation else None,
         is_clean=is_clean,
         captured_at=payload.attestation.captured_at if payload.attestation else datetime.now(timezone.utc),
     )

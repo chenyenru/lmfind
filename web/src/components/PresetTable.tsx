@@ -304,7 +304,35 @@ export function PresetTable({
 
                 <td>
                   <div className="model-cell">
-                    <span className={`badge ${engineClass}`}>{preset.config.engine}</span>
+                    <div style={{ display: "flex", alignItems: "center", gap: 5, flexWrap: "wrap" }}>
+                      <span className={`badge ${engineClass}`}>{preset.config.engine}</span>
+                      {(() => {
+                        const cm = preset.attestation?.capture_method;
+                        const ds = preset.metrics.benchmark_dataset;
+                        const label =
+                          cm === "llama_bench"
+                            ? "llama-bench"
+                            : cm === "vllm_bench"
+                              ? "vllm-bench"
+                              : ds
+                                ? `live · ${ds}`
+                                : cm === "live_server_probe"
+                                  ? "live probe"
+                                  : null;
+                        if (!label) return null;
+                        const tip =
+                          cm === "llama_bench"
+                            ? "Bare-metal C++ llama-bench (no HTTP/chat-template overhead)"
+                            : cm === "vllm_bench"
+                              ? "Official `vllm bench serve` (random synthetic dataset)"
+                              : `Live HTTP server probe using ${ds ?? "standard"} dataset (includes serving overhead)`;
+                        return (
+                          <span className="badge badge-method" title={tip}>
+                            {label}
+                          </span>
+                        );
+                      })()}
+                    </div>
                     <span className="subline mono">{preset.config.engine_version}</span>
                     {preset.build_summaries && preset.build_summaries.length >= 2 && (() => {
                       const latest =

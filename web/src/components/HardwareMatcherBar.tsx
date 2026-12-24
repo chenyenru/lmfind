@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Cpu, RotateCcw } from "lucide-react";
 import { fetchLocalHardware } from "../api";
-import type { EngineKind, FilterState, GoalKind } from "../types";
+import type { BenchmarkDatasetKind, EngineKind, FilterState, GoalKind } from "../types";
 import { CliBanner } from "./Header";
 
 interface RigShortcut {
@@ -337,6 +337,19 @@ export function HardwareMatcherBar({ filters, onChange, onReset }: Props) {
             />
             Hide presets exceeding my VRAM/RAM
           </label>
+          <select
+            aria-label="Filter by benchmark dataset"
+            className="inline-select"
+            value={filters.dataset}
+            onChange={(e) => update("dataset", e.target.value as "" | BenchmarkDatasetKind)}
+          >
+            <option value="">All Datasets / Methods</option>
+            <option value="wikitext-2">Live · WikiText-2</option>
+            <option value="ruler">Live · Coding / RULER</option>
+            <option value="random">Live · Random</option>
+            <option value="llama-bench">Bare-metal · llama-bench</option>
+            <option value="vllm-random">vLLM · vllm bench serve</option>
+          </select>
           <button type="button" className="btn btn-sm" onClick={onReset}>
             <RotateCcw size={12} />
             Reset

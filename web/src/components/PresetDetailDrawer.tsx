@@ -590,7 +590,21 @@ export function PresetDetailDrawer({ item, authUser, onClose, onUpvoted }: Props
                               `@${o.author}`
                             )}
                           </div>
-                          <div className="subline mono">{o.engine_version}</div>
+                          <div className="subline mono">
+                            <span>{o.engine_version}</span>
+                            {(o.benchmark_dataset || o.capture_method) && (
+                              <>
+                                <span>·</span>
+                                <span>
+                                  {o.capture_method === "llama_bench"
+                                    ? "llama-bench"
+                                    : o.capture_method === "vllm_bench"
+                                      ? "vllm-bench"
+                                      : o.benchmark_dataset ?? "live"}
+                                </span>
+                              </>
+                            )}
+                          </div>
                         </td>
                         <td className="num mono" style={{ color: "var(--accent)", fontWeight: 600 }}>
                           {o.tg_tps.toFixed(1)} t/s

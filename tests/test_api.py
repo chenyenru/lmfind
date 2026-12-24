@@ -472,3 +472,11 @@ def test_server_overwrites_untrusted_title_notes_and_tags(tmp_path: Path):
     assert "bad-tag" not in created["tags"]
     assert "llama.cpp" in created["tags"]
     assert "q6_k" in created["tags"]
+
+    # Filtering by dataset / capture_method works via GET /api/presets
+    by_method = client.get("/api/presets", params={"capture_method": "llama_bench"}).json()
+    assert any(item["preset"]["id"] == created["id"] for item in by_method)
+    by_ds = client.get("/api/presets", params={"dataset": "llama-bench"}).json()
+    assert any(item["preset"]["id"] == created["id"] for item in by_ds)
+    by_other = client.get("/api/presets", params={"dataset": "ruler"}).json()
+    assert not any(item["preset"]["id"] == created["id"] for item in by_other)

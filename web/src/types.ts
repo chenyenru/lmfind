@@ -1,4 +1,6 @@
 export type EngineKind = "llama.cpp" | "vllm" | "mlx";
+export type BenchmarkDatasetKind = "wikitext-2" | "ruler" | "random" | "llama-bench" | "vllm-random";
+export type CaptureMethodKind = "llama_bench" | "vllm_bench" | "live_server_probe" | "dry_run" | "seed";
 export type GoalKind = "balanced" | "max_tg" | "max_pp" | "max_ctx" | "max_eff";
 export type FitStatus =
   | "exact_match"
@@ -96,7 +98,8 @@ export interface PresetObservation {
   gpu_temp_c?: number | null;
   host_busy: boolean;
   sanity_passed?: boolean | null;
-  benchmark_dataset?: "wikitext-2" | "ruler" | "random" | "llama-bench" | "vllm-random" | null;
+  benchmark_dataset?: BenchmarkDatasetKind | null;
+  capture_method?: CaptureMethodKind | null;
   is_clean: boolean;
   captured_at: string;
 }
@@ -265,6 +268,7 @@ export interface FilterState {
   os: string;
   unified_memory: "" | "true" | "false";
   engine: "" | EngineKind;
+  dataset: "" | BenchmarkDatasetKind;
   backend: string;
   model_query: string;
   min_ctx: string;

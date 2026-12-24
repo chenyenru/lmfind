@@ -70,6 +70,20 @@ export function TopPicksStrip({ bundle, rigSummary, onInspect }: Props) {
               <div className="pick-model">
                 <strong>{p.model.name}</strong>
                 <span className="badge badge-quant">{p.model.quant}</span>
+                {(p.metrics.benchmark_dataset || p.attestation?.capture_method) && (
+                  <span
+                    className="badge badge-method"
+                    title="Benchmark method & dataset used to measure this setup"
+                  >
+                    {p.attestation?.capture_method === "llama_bench"
+                      ? "llama-bench"
+                      : p.attestation?.capture_method === "vllm_bench"
+                        ? "vllm-bench"
+                        : p.metrics.benchmark_dataset
+                          ? `live · ${p.metrics.benchmark_dataset}`
+                          : "live probe"}
+                  </span>
+                )}
               </div>
 
               <div className="pick-stats">
