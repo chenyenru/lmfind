@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from lmfind import __version__
-from lmfind.attestation import verify_client_attestation
+from lmfind.attestation import synthesize_preset_metadata, verify_client_attestation
 from lmfind.db import DEFAULT_DB_PATH, PresetStore
 from lmfind.exporters import build_export_bundle, quick_command_for
 from lmfind.hardware import detect_hardware
@@ -317,6 +317,8 @@ def create_app(
             payload.verification = "cli_verified"
         else:
             payload.verification = "community"
+        # Overwrite title, notes, and tags strictly from structured verified metadata (zero free text)
+        payload.title, payload.notes, payload.tags = synthesize_preset_metadata(payload)
         created = store.create(payload)
         syncer.schedule_push(store, reason=f"submit {created.id}")
         return created

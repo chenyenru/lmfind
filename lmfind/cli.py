@@ -204,8 +204,6 @@ def capture(
     use_vllm_bench: bool = typer.Option(False, "--use-vllm-bench", help="Delegate live benchmark to `vllm bench serve`"),
     hf_repo: Optional[str] = typer.Option(None, "--hf-repo", help="Hugging Face repository (`owner/repo` or URL, required if not auto-detected)"),
     hf_token: Optional[str] = typer.Option(None, "--hf-token", help="Hugging Face token for verified contributor identity (defaults to `hf auth login` / HF_TOKEN)"),
-    tags: Optional[str] = typer.Option(None, "--tags", help="Optional comma-separated tags (e.g. coding,moe,32k-ctx)"),
-    notes: str = typer.Option("", "--notes", help="Optional tuning notes"),
     dry_run: bool = typer.Option(False, "--dry-run", help="Simulate timing probe without hitting the server"),
     submit: bool = typer.Option(True, "--submit/--no-submit", help="Submit attested benchmark directly to lmfind"),
     out: Optional[Path] = typer.Option(None, "--out", "-o", help="Also save attested JSON payload to file"),
@@ -274,7 +272,6 @@ def capture(
             concurrency=concurrency,
             run_niah=niah,
             author=resolved_author,
-            notes=notes,
             dry_run=dry_run,
             use_live_server=not dry_run,
             use_vllm_bench=use_vllm_bench,
@@ -284,9 +281,6 @@ def capture(
         console.print(f"[red]Live server benchmark failed:[/red] {exc}")
         raise typer.Exit(code=1)
 
-    if tags:
-        extra_tags = [t.strip().lower() for t in tags.split(",") if t.strip()]
-        payload.tags = sorted({*payload.tags, *extra_tags})
     _finalize_capture(payload, out=out, submit=submit and not dry_run, api_url=api_url, hf_token=resolved_token)
 
 
@@ -312,8 +306,6 @@ def bench(
     kv_cache: str = typer.Option("q8_0", "--kv-cache", help="KV cache quant when benchmarking a bare .gguf"),
     hf_repo: Optional[str] = typer.Option(None, "--hf-repo", help="Hugging Face repository (`owner/repo` or URL, required if not auto-detected)"),
     hf_token: Optional[str] = typer.Option(None, "--hf-token", help="Hugging Face token for verified contributor identity (defaults to `hf auth login` / HF_TOKEN)"),
-    tags: Optional[str] = typer.Option(None, "--tags", help="Optional comma-separated tags (e.g. coding,moe,32k-ctx)"),
-    notes: str = typer.Option("", "--notes", help="Optional tuning notes"),
     dry_run: bool = typer.Option(False, "--dry-run", help="Simulate benchmark without executing llama-bench (disables upload)"),
     submit: bool = typer.Option(True, "--submit/--no-submit", help="Submit attested benchmark directly to lmfind"),
     out: Optional[Path] = typer.Option(None, "--out", "-o", help="Also save attested JSON payload to file"),
@@ -387,7 +379,6 @@ def bench(
             ppl_file=ppl_file,
             kl_base_logits=kl_base,
             author=resolved_author,
-            notes=notes,
             dry_run=dry_run,
             use_live_server=False,
             progress=_log_stage,
@@ -398,9 +389,6 @@ def bench(
         console.print(f"[red]Benchmark failed:[/red] {exc}")
         raise typer.Exit(code=1)
 
-    if tags:
-        extra_tags = [t.strip().lower() for t in tags.split(",") if t.strip()]
-        payload.tags = sorted({*payload.tags, *extra_tags})
     _finalize_capture(payload, out=out, submit=submit and not dry_run, api_url=api_url, hf_token=resolved_token)
 
 

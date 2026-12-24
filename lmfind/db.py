@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator
 
-from lmfind.attestation import compute_config_fingerprint
+from lmfind.attestation import compute_config_fingerprint, synthesize_preset_metadata
 from lmfind.schemas import (
     BuildSummary,
     EcoSummary,
@@ -416,6 +416,7 @@ class PresetStore:
                 f"Valid Hugging Face repository (`owner/repo`) is required; got {payload.model.hf_repo!r}."
             )
         payload.model.hf_repo = normalize_hf_repo(payload.model.hf_repo)
+        payload.title, payload.notes, payload.tags = synthesize_preset_metadata(payload)
         fp = compute_config_fingerprint(payload.hardware, payload.model, payload.config)
         hw_fp = payload.attestation.hardware_fingerprint if payload.attestation else None
         now = datetime.now(timezone.utc)

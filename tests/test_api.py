@@ -434,3 +434,41 @@ def test_rejects_missing_or_local_hf_repo(tmp_path: Path):
         )
         assert res.status_code == 422, f"Expected 422 for {bad_repo}, got {res.status_code}"
         assert "Hugging Face" in res.json()["detail"]
+
+
+def test_server_overwrites_untrusted_title_notes_and_tags(tmp_path: Path):
+    client = _client(tmp_path)
+    hw, model, config, metrics = _sample_components()
+    att = build_client_attestation(
+        hardware=hw,
+        model=model,
+        config=config,
+        metrics=metrics,
+        capture_method="llama_bench",
+        config_source="wrapped_cmd",
+    )
+    res = client.post(
+        "/api/presets",
+        json={
+            "title": "BUY SPAM http://evil.example",
+            "author": "tester",
+            "hardware": hw.model_dump(mode="json"),
+            "model": model.model_dump(mode="json"),
+            "config": config.model_dump(mode="json"),
+            "metrics": metrics.model_dump(mode="json"),
+            "attestation": att.model_dump(mode="json"),
+            "notes": "Inappropriate spam text http://evil.example",
+            "tags": ["evil-spam", "bad-tag"],
+        },
+    )
+    assert res.status_code == 201
+    created = res.json()
+    assert "SPAM" not in created["title"]
+    assert "evil.example" not in created["title"]
+    assert "evil.example" not in created["notes"]
+    assert "Inappropriate" not in created["notes"]
+    assert created["notes"].startswith("Auto-captured via llama_bench")
+    assert "evil-spam" not in created["tags"]
+    assert "bad-tag" not in created["tags"]
+    assert "llama.cpp" in created["tags"]
+    assert "q6_k" in created["tags"]

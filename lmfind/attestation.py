@@ -182,3 +182,54 @@ def verify_client_attestation(payload: PresetCreate) -> tuple[bool, str]:
     if att.hardware_fingerprint != expected_hw_fp:
         return False, "Hardware fingerprint mismatch."
     return True, "ok"
+
+
+def synthesize_preset_metadata(payload: PresetCreate) -> tuple[str, str, list[str]]:
+    """Derive canonical title, factual capture summary, and tags strictly from structured fields.
+
+    Prevents arbitrary user-authored free text (spam, links, abuse) in title/notes/tags.
+    """
+    hw = payload.hardware
+    m = payload.model
+    cfg = payload.config
+    met = payload.metrics
+    att = payload.attestation
+
+    short_hw = hw.gpus[0].name if hw.gpus else f"CPU ({hw.cpu})"
+    ctx_k = f"{max(1, cfg.ctx_size // 1024)}k"
+    title = f"{short_hw} · {m.name} {m.quant} @ {ctx_k} ctx"[:140]
+
+    src = att.config_source if att else "detected"
+    method = att.capture_method if att else "client"
+    prof = met.profile or "standard"
+    summary_parts = [f"Auto-captured via {method} ({src}, {prof} profile, {met.trials} trials)"]
+    if cfg.kv_cache_k:
+        summary_parts.append(f"KV {cfg.kv_cache_k}")
+    if cfg.engine == "llama.cpp":
+        summary_parts.append(f"FA {'on' if cfg.flash_attn else 'off'}")
+    if cfg.override_tensors:
+        summary_parts.append("MoE CPU offload")
+    if hw.backend == "cpu":
+        summary_parts.append("CPU-only")
+    notes = " · ".join(summary_parts) + "."
+
+    tags: set[str] = {
+        cfg.engine,
+        m.quant.lower(),
+        f"{ctx_k}-ctx",
+        f"profile-{prof}",
+    }
+    if m.architecture == "moe":
+        tags.add("moe")
+    if cfg.override_tensors:
+        tags.add("moe-offload")
+    if cfg.kv_cache_k and cfg.kv_cache_k.lower() != "f16":
+        tags.add(f"kv-{cfg.kv_cache_k.lower()}")
+    if hw.backend == "cpu":
+        tags.add("cpu-only")
+    elif hw.unified_memory:
+        tags.add("unified-memory")
+    if (hw.gpus and sum(g.count for g in hw.gpus) > 1) or (cfg.tensor_parallel and cfg.tensor_parallel > 1):
+        tags.add("multi-gpu")
+
+    return title, notes, sorted(tags)

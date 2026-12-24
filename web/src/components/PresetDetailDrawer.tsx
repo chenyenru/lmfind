@@ -850,7 +850,7 @@ export function PresetDetailDrawer({ item, authUser, onClose, onUpvoted }: Props
 
         {preset.notes && (
           <div className="section-block">
-            <h3 className="section-title">Author Tuning Notes</h3>
+            <h3 className="section-title">Capture Summary</h3>
             <div className="notes-box">{preset.notes}</div>
           </div>
         )}

@@ -140,8 +140,6 @@ def test_cli_detect_pull_and_auto_bench_flows(tmp_path: Path, monkeypatch):
             str(tmp_path / "custom-local-8B-Q4_K_M.gguf"),
             "--hf-repo",
             "https://huggingface.co/unsloth/Qwen3-8B-GGUF",
-            "--tags",
-            "coding,custom",
             "--dry-run",
             "--no-submit",
             "--out",
@@ -151,8 +149,6 @@ def test_cli_detect_pull_and_auto_bench_flows(tmp_path: Path, monkeypatch):
     assert res_with_hf.exit_code == 0, res_with_hf.stdout
     hf_data = json.loads(out_with_hf.read_text(encoding="utf-8"))
     assert hf_data["model"]["hf_repo"] == "unsloth/Qwen3-8B-GGUF"
-    assert "coding" in hf_data["tags"]
-    assert "custom" in hf_data["tags"]
 
     # 5) Auto-detect directly from a vLLM config.yaml preset file
     vllm_yaml = tmp_path / "vllm-preset.yaml"
